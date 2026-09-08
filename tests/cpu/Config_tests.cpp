@@ -968,6 +968,8 @@ OCIO_ADD_TEST(Config, context_variable_v1)
     OCIO_CHECK_NO_THROW(noenv = OCIO::Config::CreateFromStream(is));
     OCIO_CHECK_NO_THROW(noenv->validate());
     OCIO_CHECK_EQUAL(noenv->getEnvironmentMode(), OCIO::ENV_ENVIRONMENT_LOAD_ALL);
+    auto noenvCopy = noenv->createEditableCopy();
+    OCIO_CHECK_EQUAL(noenvCopy->getEnvironmentMode(), OCIO::ENV_ENVIRONMENT_LOAD_ALL);
     // In all mode, use all system env. variables as potential context variables.
     OCIO_CHECK_ASSERT(strcmp(noenv->getCurrentContext()->resolveStringVar("${TASK}"),
         "lighting") == 0);
