@@ -92,6 +92,18 @@ void ScaleRenderer::apply(const void * inImg, void * outImg, long numPixels) con
     const float * in = (const float *)inImg;
     float * out = (float *)outImg;
 
+#if OCIO_USE_SSE2
+    __m128 scale = _mm_loadu_ps(m_scale);
+
+    for (long idx = 0; idx < numPixels; ++idx)
+    {
+        __m128 rgba = _mm_loadu_ps(in);
+        _mm_storeu_ps(out, _mm_mul_ps(rgba, scale));
+
+        in  += 4;
+        out += 4;
+    }
+#else
     for (long idx = 0; idx < numPixels; ++idx)
     {
         out[0] = in[0] * m_scale[0];
@@ -102,6 +114,7 @@ void ScaleRenderer::apply(const void * inImg, void * outImg, long numPixels) con
         in  += 4;
         out += 4;
     }
+#endif
 }
 
 ScaleWithOffsetRenderer::ScaleWithOffsetRenderer(ConstMatrixOpDataRcPtr & mat)
@@ -127,6 +140,19 @@ void ScaleWithOffsetRenderer::apply(const void * inImg, void * outImg, long numP
     const float * in = (const float *)inImg;
     float * out = (float *)outImg;
 
+#if OCIO_USE_SSE2
+    __m128 scale  = _mm_loadu_ps(m_scale);
+    __m128 offset = _mm_loadu_ps(m_offset);
+
+    for (long idx = 0; idx < numPixels; ++idx)
+    {
+        __m128 rgba = _mm_loadu_ps(in);
+        _mm_storeu_ps(out, _mm_add_ps(_mm_mul_ps(rgba, scale), offset));
+
+        in  += 4;
+        out += 4;
+    }
+#else
     for (long idx = 0; idx < numPixels; ++idx)
     {
         out[0] = in[0] * m_scale[0] + m_offset[0];
@@ -137,6 +163,7 @@ void ScaleWithOffsetRenderer::apply(const void * inImg, void * outImg, long numP
         in  += 4;
         out += 4;
     }
+#endif
 }
 
 MatrixWithOffsetRenderer::MatrixWithOffsetRenderer(ConstMatrixOpDataRcPtr & mat)

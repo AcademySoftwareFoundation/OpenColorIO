@@ -201,6 +201,18 @@ struct SSE2RGBAPack<BIT_DEPTH_UINT8>
 {
     static inline void Load(const uint8_t *in, __m128& r, __m128& g, __m128& b, __m128& a)
     {
+#if OCIO_USE_SSE2NEON
+        static constexpr uint8_t kDeinterleaveRGBA[16] = {
+            0, 4, 8, 12,  1, 5, 9, 13,  2, 6, 10, 14,  3, 7, 11, 15
+        };
+        uint8x16_t planar = vqtbl1q_u8(vld1q_u8(in), vld1q_u8(kDeinterleaveRGBA));
+        uint16x8_t rg = vmovl_u8(vget_low_u8(planar));
+        uint16x8_t ba = vmovl_u8(vget_high_u8(planar));
+        r = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(rg))));
+        g = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(rg))));
+        b = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(ba))));
+        a = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(vget_high_u16(ba))));
+#else
         const __m128i zero = _mm_setzero_si128();
         __m128i rgba_00_03 = _mm_loadu_si128((const __m128i*)in);
 
@@ -214,11 +226,23 @@ struct SSE2RGBAPack<BIT_DEPTH_UINT8>
         __m128 rgba3 = _mm_cvtepi32_ps(_mm_unpackhi_epi16(rgba_02_03, zero));
 
         sse2RGBATranspose_4x4(rgba0, rgba1, rgba2, rgba3, r, g, b, a);
+#endif
     }
     static inline void Store(uint8_t *out, __m128 r_in, __m128 g_in, __m128 b_in, __m128 a_in)
     {
         const __m128 maxValue = _mm_set1_ps(255.0f);
 
+#if OCIO_USE_SSE2NEON
+        uint32x4_t r = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(r_in, maxValue)));
+        uint32x4_t g = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(g_in, maxValue)));
+        uint32x4_t b = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(b_in, maxValue)));
+        uint32x4_t a = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(a_in, maxValue)));
+
+        uint32x4_t rg = vsliq_n_u32(r, g, 8);
+        uint32x4_t ba = vsliq_n_u32(b, a, 8);
+        uint32x4_t rgba = vsliq_n_u32(rg, ba, 16);
+        vst1q_u8(out, vreinterpretq_u8_u32(rgba));
+#else
         // NOTE note using cvtps which will round based on MXCSR register defaults to _MM_ROUND_NEAREST
         __m128i r = _mm_cvtps_epi32(sse2_clamp(r_in, maxValue));
         __m128i g = _mm_cvtps_epi32(sse2_clamp(g_in, maxValue));
@@ -229,6 +253,7 @@ struct SSE2RGBAPack<BIT_DEPTH_UINT8>
         rgba = _mm_or_si128(rgba, _mm_slli_si128(b, 2));
         rgba = _mm_or_si128(rgba, _mm_slli_si128(a, 3));
         _mm_storeu_si128((__m128i*)out, rgba);
+#endif
     }
 };
 
@@ -239,6 +264,13 @@ struct SSE2RGBAPack16
 
     static inline void Load(const Type *in, __m128& r, __m128& g, __m128& b, __m128& a)
     {
+#if OCIO_USE_SSE2NEON
+        uint16x4x4_t rgba = vld4_u16(in);
+        r = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(rgba.val[0])));
+        g = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(rgba.val[1])));
+        b = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(rgba.val[2])));
+        a = vreinterpretq_m128_f32(vcvtq_f32_u32(vmovl_u16(rgba.val[3])));
+#else
         const __m128i zero = _mm_setzero_si128();
         __m128i rgba_00_01 = _mm_loadu_si128((const __m128i*)(in + 0));
         __m128i rgba_02_03 = _mm_loadu_si128((const __m128i*)(in + 8));
@@ -250,12 +282,25 @@ struct SSE2RGBAPack16
         __m128 rgba3 = _mm_cvtepi32_ps(_mm_unpackhi_epi16(rgba_02_03, zero));
 
         sse2RGBATranspose_4x4(rgba0, rgba1, rgba2, rgba3, r, g, b, a);
+#endif
     }
 
     static inline void Store(Type *out, __m128 r, __m128 g, __m128 b, __m128 a)
     {
         const __m128 maxValue = _mm_set1_ps((float)BitDepthInfo<BD>::maxValue);
 
+#if OCIO_USE_SSE2NEON
+        uint32x4_t rrrr = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(r, maxValue)));
+        uint32x4_t gggg = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(g, maxValue)));
+        uint32x4_t bbbb = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(b, maxValue)));
+        uint32x4_t aaaa = vcvtnq_u32_f32(vreinterpretq_f32_m128(sse2_clamp(a, maxValue)));
+
+        uint32x4_t rgrg = vsliq_n_u32(rrrr, gggg, 16);
+        uint32x4_t baba = vsliq_n_u32(bbbb, aaaa, 16);
+
+        vst1q_u16(out + 0, vreinterpretq_u16_u32(vzip1q_u32(rgrg, baba)));
+        vst1q_u16(out + 8, vreinterpretq_u16_u32(vzip2q_u32(rgrg, baba)));
+#else
         __m128i rrrr = _mm_cvtps_epi32(sse2_clamp(r, maxValue));
         __m128i gggg = _mm_cvtps_epi32(sse2_clamp(g, maxValue));
         __m128i bbbb = _mm_cvtps_epi32(sse2_clamp(b, maxValue));
@@ -269,6 +314,7 @@ struct SSE2RGBAPack16
 
         _mm_storeu_si128((__m128i*)(out + 0), rgba_00_01);
         _mm_storeu_si128((__m128i*)(out + 8), rgba_02_03);
+#endif
     }
 };
 
@@ -316,50 +362,39 @@ struct SSE2RGBAPack<BIT_DEPTH_F16>
 {
     static inline void Load(const half *in, __m128& r, __m128& g, __m128& b, __m128& a)
     {
+#if OCIO_USE_SSE2NEON
+        // Load 4 interleaved RGBA half pixels directly into planar R, G, B, A.
+        uint16x4x4_t rgba = vld4_u16(reinterpret_cast<const uint16_t *>(in));
+        r = vreinterpretq_m128_f32(vcvt_f32_f16(vreinterpret_f16_u16(rgba.val[0])));
+        g = vreinterpretq_m128_f32(vcvt_f32_f16(vreinterpret_f16_u16(rgba.val[1])));
+        b = vreinterpretq_m128_f32(vcvt_f32_f16(vreinterpret_f16_u16(rgba.val[2])));
+        a = vreinterpretq_m128_f32(vcvt_f32_f16(vreinterpret_f16_u16(rgba.val[3])));
+#else
         __m128i rgba_00_01 = _mm_loadu_si128((const __m128i*)(in + 0));
         __m128i rgba_02_03 = _mm_loadu_si128((const __m128i*)(in + 8));
 
-#if OCIO_USE_SSE2NEON
-        // use neon hardware support for f16 to f32
-        __m128 rgba0 = vreinterpretq_m128_f32(
-            vcvt_f32_f16(vget_low_f16(vreinterpretq_f16_s64(vreinterpretq_s64_m128i(rgba_00_01))))
-        );
-        __m128 rgba1 = vreinterpretq_m128_f32(
-            vcvt_f32_f16(vget_high_f16(vreinterpretq_f16_s64(vreinterpretq_s64_m128i(rgba_00_01))))
-        );
-        __m128 rgba2 = vreinterpretq_m128_f32(
-            vcvt_f32_f16(vget_low_f16(vreinterpretq_f16_s64(vreinterpretq_s64_m128i(rgba_02_03))))
-        );
-        __m128 rgba3 = vreinterpretq_m128_f32(
-            vcvt_f32_f16(vget_high_f16(vreinterpretq_f16_s64(vreinterpretq_s64_m128i(rgba_02_03))))
-        );
-#else
         __m128 rgba0 = sse2_cvtph_ps(rgba_00_01);
         __m128 rgba1 = sse2_cvtph_ps(_mm_shuffle_epi32(rgba_00_01, _MM_SHUFFLE(1,0,3,2)));
         __m128 rgba2 = sse2_cvtph_ps(rgba_02_03);
         __m128 rgba3 = sse2_cvtph_ps(_mm_shuffle_epi32(rgba_02_03, _MM_SHUFFLE(1,0,3,2)));
-#endif
         sse2RGBATranspose_4x4(rgba0, rgba1, rgba2, rgba3, r, g, b, a);
+#endif
     }
 
     static inline  void Store(half *out, __m128 r, __m128 g, __m128 b, __m128 a)
     {
+#if OCIO_USE_SSE2NEON
+        uint16x4x4_t rgba = {{
+            vreinterpret_u16_f16(vcvt_f16_f32(vreinterpretq_f32_m128(r))),
+            vreinterpret_u16_f16(vcvt_f16_f32(vreinterpretq_f32_m128(g))),
+            vreinterpret_u16_f16(vcvt_f16_f32(vreinterpretq_f32_m128(b))),
+            vreinterpret_u16_f16(vcvt_f16_f32(vreinterpretq_f32_m128(a)))
+        }};
+        vst4_u16(reinterpret_cast<uint16_t *>(out), rgba);
+#else
         __m128 rgba0, rgba1, rgba2, rgba3;
         sse2RGBATranspose_4x4(r, g, b, a, rgba0, rgba1, rgba2, rgba3);
 
-#if OCIO_USE_SSE2NEON
-        // use neon hardware support for f32 to f16 (apart from in MSVC, which doesnt support it)
-        float16x8_t rgba;
-        float16x4_t rgba00_01 = vcvt_f16_f32(vreinterpretq_f32_m128(rgba0));
-        float16x4_t rgba03_03 = vcvt_f16_f32(vreinterpretq_f32_m128(rgba1));
-        float16x4_t rgba04_05 = vcvt_f16_f32(vreinterpretq_f32_m128(rgba2));
-        float16x4_t rgba06_07 = vcvt_f16_f32(vreinterpretq_f32_m128(rgba3));
-        rgba = vcombine_f16(rgba00_01, rgba03_03);
-        vst1q_f16((float16_t *)(out+0), rgba);
-
-        rgba = vcombine_f16(rgba04_05, rgba06_07);
-        vst1q_f16((float16_t *)(out+8), rgba);
-#else
         __m128i rgba;
         __m128i rgba00_01 = sse2_cvtps_ph(rgba0);
         __m128i rgba02_03 = sse2_cvtps_ph(rgba1);
@@ -380,16 +415,33 @@ struct SSE2RGBAPack<BIT_DEPTH_F32>
 {
     static inline void Load(const float *in, __m128& r, __m128& g, __m128& b, __m128& a)
     {
+#if OCIO_USE_SSE2NEON
+        float32x4x4_t rgba = vld4q_f32(in);
+        r = vreinterpretq_m128_f32(rgba.val[0]);
+        g = vreinterpretq_m128_f32(rgba.val[1]);
+        b = vreinterpretq_m128_f32(rgba.val[2]);
+        a = vreinterpretq_m128_f32(rgba.val[3]);
+#else
         __m128 rgba0 = _mm_loadu_ps(in +  0);
         __m128 rgba1 = _mm_loadu_ps(in +  4);
         __m128 rgba2 = _mm_loadu_ps(in +  8);
         __m128 rgba3 = _mm_loadu_ps(in + 12);
 
         sse2RGBATranspose_4x4(rgba0, rgba1, rgba2, rgba3, r, g, b, a);
+#endif
     }
 
     static inline void Store(float *out, __m128 r, __m128 g, __m128 b, __m128 a)
     {
+#if OCIO_USE_SSE2NEON
+        float32x4x4_t rgba = {{
+            vreinterpretq_f32_m128(r),
+            vreinterpretq_f32_m128(g),
+            vreinterpretq_f32_m128(b),
+            vreinterpretq_f32_m128(a)
+        }};
+        vst4q_f32(out, rgba);
+#else
         __m128 rgba0, rgba1, rgba2, rgba3;
         sse2RGBATranspose_4x4(r, g, b, a, rgba0, rgba1, rgba2, rgba3);
 
@@ -397,6 +449,7 @@ struct SSE2RGBAPack<BIT_DEPTH_F32>
         _mm_storeu_ps(out +  4, rgba1);
         _mm_storeu_ps(out +  8, rgba2);
         _mm_storeu_ps(out + 12, rgba3);
+#endif
     }
 };
 
