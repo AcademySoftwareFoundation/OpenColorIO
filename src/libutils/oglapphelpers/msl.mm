@@ -107,6 +107,7 @@ id<MTLTexture> AllocateTexture3D(id<MTLDevice> device,
 id<MTLTexture> AllocateTexture2D(id<MTLDevice> device,
                                  unsigned width, unsigned height,
                                  GpuShaderDesc::TextureType channel,
+                                 GpuShaderDesc::TextureDimensions dimensions,
                                  const float * values)
 {
     if (values == nullptr)
@@ -130,7 +131,7 @@ id<MTLTexture> AllocateTexture2D(id<MTLDevice> device,
     
     MTLPixelFormat pixelFormat = channel == GpuShaderDesc::TEXTURE_RED_CHANNEL ? MTLPixelFormatR32Float : MTLPixelFormatRGBA32Float;
     
-    [texDescriptor setTextureType:height > 1 ? MTLTextureType2D : MTLTextureType1D];
+    [texDescriptor setTextureType:dimensions == GpuShaderDesc::TEXTURE_2D ? MTLTextureType2D : MTLTextureType1D];
     [texDescriptor setWidth:width];
     [texDescriptor setHeight:height];
     [texDescriptor setDepth:1];
@@ -268,7 +269,7 @@ void MetalBuilder::allocateAllTextures(unsigned startIndex)
         }
 
         // 2. Allocate the 1D LUT (a 2D texture is needed to hold large LUTs).
-        id<MTLTexture> texture = AllocateTexture2D(m_device, width, height, channel, values);
+        id<MTLTexture> texture = AllocateTexture2D(m_device, width, height, channel, dimensions, values);
         id<MTLSamplerState> samplerState = GetSamplerState(m_device, interpolation);
 
         // 3. Keep the texture id & name for the later enabling.
