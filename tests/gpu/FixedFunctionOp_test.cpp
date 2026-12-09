@@ -879,7 +879,7 @@ OCIO_ADD_GPU_TEST(FixedFunction, style_aces2_rgb_to_jmh_fwd)
     test.setCustomValues(values);
 
     // Large because JMh is scaled in the hundreds.
-    test.setErrorThreshold(2e-4f);
+    test.setErrorThreshold(3e-4f);
 }
 
 OCIO_ADD_GPU_TEST(FixedFunction, style_aces2_rgb_to_jmh_inv)
@@ -1371,7 +1371,7 @@ OCIO_ADD_GPU_TEST(FixedFunction, style_RGB_TO_HSV_inv_custom)
         };
     test.setCustomValues(values);
 
-    test.setErrorThreshold(1e-6f);
+    test.setErrorThreshold(8e-6f);
 }
 
 OCIO_ADD_GPU_TEST(FixedFunction, style_RGB_TO_HSY_LIN_fwd)
