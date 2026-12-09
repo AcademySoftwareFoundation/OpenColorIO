@@ -42,6 +42,7 @@ bool isValidInteropID(const std::string& id)
         "lin_adobergb_scene",
         "lin_ciexyzd65_scene",
         "srgb_rec709_scene",
+        "g24_rec709_scene",
         "g22_rec709_scene",
         "g18_rec709_scene",
         "srgb_ap1_scene",
@@ -65,6 +66,9 @@ bool isValidInteropID(const std::string& id)
         "g26_p3d65_display",
         "g26_xyzd65_display",
         "pq_xyzd65_display",
+        "lin_rec709_display",
+        "lin_p3d65_display",
+        "lin_rec2020_display",
     };
 
     if (id.empty()) 
