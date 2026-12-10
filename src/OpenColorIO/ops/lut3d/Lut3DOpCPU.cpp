@@ -1316,7 +1316,8 @@ void InvLut3DRenderer::RangeTree::initialize(float *grvec, unsigned long gsz)
         maxGsz = std::max(maxGsz, (float)m_gsz[i]);
     }
     int log2base;
-    frexp(maxGsz - 2.f, &log2base);
+    // Only the exponent (log2base) is needed, the returned mantissa is intentionally unused.
+    (void)frexp(maxGsz - 2.f, &log2base);
     m_depth = (unsigned long)log2base;
 
     m_levels.resize(m_depth);
