@@ -2732,7 +2732,7 @@ void ComputeImage(unsigned width, unsigned height, unsigned nChannels,
     OCIO::ConfigRcPtr config = OCIO::Config::Create();
 
     OCIO::MatrixTransformRcPtr transform = OCIO::MatrixTransform::Create();
-    constexpr double offset4[4] = { 1.2002, 0.4005, 0.8007, 0.5 };
+    constexpr double offset4[4] = { 1.2002, 0.4005, 0.8007, 0.50001 };
     transform->setOffset( offset4 );
 
     OCIO::ConstProcessorRcPtr processor;
