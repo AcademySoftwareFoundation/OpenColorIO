@@ -466,7 +466,7 @@ jobs:
         docs=${{ matrix.build-docs }},
         oiio=${{ matrix.use-oiio}}>'
 
-    runs-on: macos-14
+    runs-on: macos-15
     strategy:
       matrix:
         build: [1, 2]
