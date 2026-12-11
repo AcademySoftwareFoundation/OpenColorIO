@@ -22,6 +22,30 @@ struct rgbavec_sse2 {
     __m128 r, g, b, a;
 };
 
+#if OCIO_USE_SSE2NEON
+static inline void gather_rgb_neon(const float *src, __m128i idx,
+                                   __m128 &sample_r, __m128 &sample_g, __m128 &sample_b)
+{
+    // idx holds 16-byte RGBA voxel indices; widen and shift by 4 (16 bytes/voxel) directly
+    // into 64-bit byte offsets to avoid per-lane GPR shifts before ldr q.
+    const uint8_t *base = reinterpret_cast<const uint8_t *>(src);
+    uint32x4_t idx_u32 = vreinterpretq_u32_m128i(idx);
+    uint64x2_t off_lo = vshll_n_u32(vget_low_u32(idx_u32), 4);
+    uint64x2_t off_hi = vshll_n_u32(vget_high_u32(idx_u32), 4);
+    float32x4_t r0 = vld1q_f32(reinterpret_cast<const float *>(base + vgetq_lane_u64(off_lo, 0)));
+    float32x4_t r1 = vld1q_f32(reinterpret_cast<const float *>(base + vgetq_lane_u64(off_lo, 1)));
+    float32x4_t r2 = vld1q_f32(reinterpret_cast<const float *>(base + vgetq_lane_u64(off_hi, 0)));
+    float32x4_t r3 = vld1q_f32(reinterpret_cast<const float *>(base + vgetq_lane_u64(off_hi, 1)));
+    float32x4_t t0 = vzip1q_f32(r0, r1);
+    float32x4_t t2 = vzip1q_f32(r2, r3);
+    float32x4_t t1 = vzip2q_f32(r0, r1);
+    float32x4_t t3 = vzip2q_f32(r2, r3);
+    sample_r = vreinterpretq_m128_f64(vzip1q_f64(vreinterpretq_f64_f32(t0), vreinterpretq_f64_f32(t2)));
+    sample_g = vreinterpretq_m128_f64(vzip2q_f64(vreinterpretq_f64_f32(t0), vreinterpretq_f64_f32(t2)));
+    sample_b = vreinterpretq_m128_f64(vzip1q_f64(vreinterpretq_f64_f32(t1), vreinterpretq_f64_f32(t3)));
+}
+#define gather_rgb_sse2(src, idx) gather_rgb_neon(src, idx, sample_r, sample_g, sample_b)
+#else
 #define gather_rgb_sse2(src, idx)             \
     _mm_store_si128((__m128i *)indices, idx); \
     row0 = _mm_loadu_ps(src + indices[0]);    \
@@ -35,6 +59,7 @@ struct rgbavec_sse2 {
     sample_r = _mm_movelh_ps(tmp0, tmp2);     \
     sample_g = _mm_movehl_ps(tmp2, tmp0);     \
     sample_b = _mm_movelh_ps(tmp1, tmp3)
+#endif
 
 static inline __m128 floor_ps_sse2(__m128 v)
 {
@@ -49,7 +74,12 @@ static inline __m128 floor_ps_sse2(__m128 v)
 static inline __m128 blendv_ps_sse2(__m128 a, __m128 b, __m128 mask)
 {
 #if OCIO_USE_SSE2NEON
-    return _mm_blendv_ps(a, b, mask);
+    // Callers always pass full-lane comparison masks (0x00000000 / 0xFFFFFFFF),
+    // so vbslq_f32 avoids the sign-bit broadcast shift emitted by _mm_blendv_ps.
+    return vreinterpretq_m128_f32(
+        vbslq_f32(vreinterpretq_u32_m128(mask),
+                  vreinterpretq_f32_m128(b),
+                  vreinterpretq_f32_m128(a)));
 #else
     return _mm_xor_ps(_mm_and_ps(_mm_xor_ps(a, b), mask), a);
 #endif
@@ -68,15 +98,17 @@ static inline __m128 fmadd_ps_sse2(__m128 a, __m128 b, __m128 c)
 
 static inline rgbavec_sse2 interp_tetrahedral_sse2(const Lut3DContextSSE2 &ctx, __m128 r, __m128 g, __m128 b, __m128 a)
 {
+#if !OCIO_USE_SSE2NEON
     SSE2_ALIGN(uint32_t indices[4]);
+    __m128 tmp0, tmp1, tmp2, tmp3;
+    __m128 row0, row1, row2, row3;
+#endif
 
     __m128 x0, x1, x2;
     __m128 cxxxa;
     __m128 cxxxb;
     __m128 mask;
 
-    __m128 tmp0, tmp1, tmp2, tmp3;
-    __m128 row0, row1, row2, row3;
     __m128 sample_r, sample_g, sample_b;
 
     rgbavec_sse2 result;
@@ -86,7 +118,9 @@ static inline rgbavec_sse2 interp_tetrahedral_sse2(const Lut3DContextSSE2 &ctx, 
     __m128 lutsize2 = ctx.lutsize2;
 
     __m128 one_f   = _mm_set1_ps(1.0f);
+#if !OCIO_USE_SSE2NEON
     __m128 four_f  = _mm_set1_ps(4.0f);
+#endif
 
     __m128 prev_r = floor_ps_sse2(r);
     __m128 prev_g = floor_ps_sse2(g);
@@ -108,8 +142,10 @@ static inline rgbavec_sse2 interp_tetrahedral_sse2(const Lut3DContextSSE2 &ctx, 
     prev_g = _mm_mul_ps(prev_g, lutsize);
     next_g = _mm_mul_ps(next_g, lutsize);
 
+#if !OCIO_USE_SSE2NEON
     prev_b = _mm_mul_ps(prev_b, four_f);
     next_b = _mm_mul_ps(next_b, four_f);
+#endif
 
     // This is the tetrahedral blend equation
     // red = (1-x0) * c000.r + (x0-x1) * cxxxa.r + (x1-x2) * cxxxb.r + x2 * c111.r;
@@ -235,8 +271,13 @@ static inline void applyTetrahedralSSE2Func(const float *lut3d, int dim, const f
 
     ctx.lut      =  lut3d;
     ctx.lutmax   = _mm_set1_ps(lutmax);
+#if OCIO_USE_SSE2NEON
+    ctx.lutsize  = _mm_set1_ps((float)dim);
+    ctx.lutsize2 = _mm_set1_ps((float)dim * dim);
+#else
     ctx.lutsize  = _mm_set1_ps((float)dim * 4);
     ctx.lutsize2 = _mm_set1_ps((float)dim * dim * 4);
+#endif
 
     int pixel_count = total_pixel_count / 4 * 4;
     int remainder = total_pixel_count - pixel_count;
