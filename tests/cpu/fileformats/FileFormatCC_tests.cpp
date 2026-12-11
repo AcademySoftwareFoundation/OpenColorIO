@@ -51,6 +51,25 @@ OCIO_ADD_TEST(FileFormatCC, test_cc1)
     OCIO_CHECK_EQUAL(0.7, ccFile->m_transform->getSat());
 }
 
+OCIO_ADD_TEST(FileFormatCC, malformed_without_cdl_element)
+{
+    // Content without a CDL, CCC or CC element must produce an exception, not a crash.
+    // An unrecognized element logs a warning, so mute it.
+    OCIO::MuteLogging mute;
+
+    OCIO::LocalFileFormat tester;
+    {
+        std::istringstream is("<ProcessList>\n</ProcessList>\n");
+        OCIO_CHECK_THROW_WHAT(tester.read(is, "", OCIO::INTERP_DEFAULT), OCIO::Exception,
+                              "Missing CDL tag");
+    }
+    {
+        std::istringstream is("<ColorDecisionListn/>");
+        OCIO_CHECK_THROW_WHAT(tester.read(is, "", OCIO::INTERP_DEFAULT), OCIO::Exception,
+                              "no CDL, CCC or CC element found");
+    }
+}
+
 OCIO_ADD_TEST(FileFormatCC, test_cc2)
 {
     // CC file using windows eol.

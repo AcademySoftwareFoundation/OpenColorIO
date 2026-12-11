@@ -314,6 +314,11 @@ const ConstGradingHueCurveRcPtr & DynamicPropertyGradingHueCurveImpl::getValue()
 
 void DynamicPropertyGradingHueCurveImpl::setValue(const ConstGradingHueCurveRcPtr & value)
 {
+    if (!value)
+    {
+        throw Exception("GradingHueCurve value is null.");
+    }
+
     value->validate();
 
     m_gradingHueCurve = value->createEditableCopy();

@@ -304,6 +304,11 @@ OCIO_ADD_TEST(DynamicPropertyImpl, setter_validation)
                           OCIO::Exception,
                           "GradingHueCurve validation failed for 'hue_hue' curve with: Control point at index 0 "
                           "has a y coordinate '-0.1' that is less than previous control point y coordinate '-0.05'.");
+
+    // A null curve must be rejected with an exception rather than dereferenced.
+    OCIO::ConstGradingHueCurveRcPtr nullCurve;
+    OCIO_CHECK_THROW_WHAT(dpVal->setValue(nullCurve), OCIO::Exception,
+                          "GradingHueCurve value is null.");
 }
 
 OCIO_ADD_TEST(DynamicPropertyImpl, grading_rgb_curve_knots_coefs)

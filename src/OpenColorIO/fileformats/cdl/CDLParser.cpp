@@ -352,6 +352,12 @@ void CDLParser::Impl::validateParsing() const
         throwMessage(error);
     }
 
+    // The parsing info is only created when a CDL, CCC or CC element is found.
+    if (!getCDLParsingInfo())
+    {
+        throwMessage("CDL parsing error: no CDL, CCC or CC element found");
+    }
+
     const CDLTransformVec& pTransformList = getCDLParsingInfo()->m_transforms;
     for (size_t i = 0; i<pTransformList.size(); ++i)
     {
