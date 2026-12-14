@@ -12,9 +12,10 @@ macro(add_ocio_test_variant NAME BINARY)
         # - Ignore odr-violation warning coming supposedly from compiling OCIO
         # sources within the test target as well as linking to the library.
         # - Provide better stack traces for malloc related leaks.
+        # - Print a stack trace for UBSan findings (by default only the file and line are shown).
         set_tests_properties(${NAME} PROPERTIES
             ENVIRONMENT
-                "ASAN_OPTIONS=detect_odr_violation=0:fast_unwind_on_malloc=0"
+                "ASAN_OPTIONS=detect_odr_violation=0:fast_unwind_on_malloc=0;UBSAN_OPTIONS=print_stacktrace=1"
         )
     endif()
 endmacro()

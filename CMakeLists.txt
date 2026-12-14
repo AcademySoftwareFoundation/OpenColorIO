@@ -168,7 +168,7 @@ option(OCIO_USE_SOVERSION "Enable versioning in OCIO shared library name" ON)
 option(OCIO_WARNING_AS_ERROR "Set build error level for CI testing" OFF)
 
 if (NOT WIN32)
-    option(OCIO_ENABLE_SANITIZER "Specify whether to enable compiler sanitizers (address)" OFF)
+    option(OCIO_ENABLE_SANITIZER "Enable compiler sanitizers (address, undefined, div-by-zero, local-bounds)" OFF)
 endif()
 
 
