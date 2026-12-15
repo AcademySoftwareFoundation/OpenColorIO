@@ -670,7 +670,10 @@ std::string _Add_Tonescale_func(
  
         ss.newLine() << ss.floatDecl("Z") << " = max(0.0, min(" << t.inverse_limit << ", Y_i));";
         ss.newLine() << ss.floatDecl("ht") << " = 0.5 * (Z + sqrt(Z * (" << 4.0 * t.t_1 << " + Z)));";
-        ss.newLine() << ss.floatDecl("Yo") << " = " << double(p.F_L_n) * t.s_2 << " / (pow((" << t.m_2 << " / ht), (" << 1.0 / t.g << ")) - 1.0);";
+        // Guard against ht == 0 (black), where m_2 / ht is a division by zero.  The result there is 0.
+        ss.newLine() << ss.floatDecl("Yo") << " = (ht > 0.0) ? "
+                     << double(p.F_L_n) * t.s_2 << " / (pow((" << t.m_2 << " / ht), (" << 1.0 / t.g << ")) - 1.0)"
+                     << " : 0.0;";
 
         ss.newLine() << ss.floatDecl("F_L_Y") << " = pow(abs(Yo), 0.42);";
     }

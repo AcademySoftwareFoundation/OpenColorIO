@@ -369,6 +369,7 @@ inline float aces_tonescale(const float Y_in, const ToneScaleParams &pt)
         const float Y_ts_norm = Y_in / reference_luminance; // TODO
         const float Z = std::max(0.f, std::min(pt.inverse_limit, Y_ts_norm)); // TODO: could eliminate max in the context of the full tonescale
         const float f = (Z + sqrt(Z * (4.f * pt.t_1 + Z))) / 2.f;
+        if (f <= 0.f) return 0.f;
         const float Y = pt.s_2 / (powf((pt.m_2 / f), (1.f / pt.g)) - 1.f); // TODO: investigate precomputing reciprocal m_2  and a negative power? may swap a division for a multiply? powf(pt.m_2_recip * f, (-1.f / pt.g))
         return Y;
     }

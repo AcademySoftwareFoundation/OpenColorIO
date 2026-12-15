@@ -115,8 +115,28 @@ if(USE_GCC OR USE_CLANG)
     endif()
 
     if(OCIO_ENABLE_SANITIZER)
-        set(PLATFORM_COMPILE_OPTIONS "${PLATFORM_COMPILE_OPTIONS};-fno-omit-frame-pointer;-fsanitize=address;-fsanitize=undefined")
-        set(PLATFORM_LINK_OPTIONS "${PLATFORM_LINK_OPTIONS};-fsanitize=address;-fsanitize=undefined")
+        set(OCIO_SANITIZE_CHECKS "address,undefined")
+
+        # Not part of -fsanitize=undefined, so it must be requested explicitly.
+        set(OCIO_SANITIZE_CHECKS "${OCIO_SANITIZE_CHECKS},float-divide-by-zero")
+
+        if(USE_CLANG)
+            # Clang-only: instruments array accesses that ASan does not catch.
+            set(OCIO_SANITIZE_CHECKS "${OCIO_SANITIZE_CHECKS},local-bounds")
+        endif()
+
+        set(PLATFORM_COMPILE_OPTIONS "${PLATFORM_COMPILE_OPTIONS};-fno-omit-frame-pointer;-fsanitize=${OCIO_SANITIZE_CHECKS}")
+        set(PLATFORM_LINK_OPTIONS "${PLATFORM_LINK_OPTIONS};-fsanitize=${OCIO_SANITIZE_CHECKS}")
+
+        # Abort on the first finding. By default UBSan only prints a report and continues,
+        # so CI jobs would still pass, potentially hiding a problem.
+        set(PLATFORM_COMPILE_OPTIONS "${PLATFORM_COMPILE_OPTIONS};-fno-sanitize-recover=all")
+        set(PLATFORM_LINK_OPTIONS "${PLATFORM_LINK_OPTIONS};-fno-sanitize-recover=all")
+
+        # Standard library hardening: bounds and precondition checks on containers,
+        # iterators, etc. Each macro only affects its own library (libc++ or libstdc++)
+        # and is ignored by the other.
+        set(PLATFORM_COMPILE_OPTIONS "${PLATFORM_COMPILE_OPTIONS};-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE;-D_GLIBCXX_ASSERTIONS")
     endif()
 
 endif()
