@@ -455,7 +455,7 @@ jobs:
   # ---------------------------------------------------------------------------
 
   macos-arm:
-    name: 'macOS 14 arm
+    name: 'macOS 15 arm
       <AppleClang
         arch=${{ matrix.arch-type }},
         config=${{ matrix.build-type }},
