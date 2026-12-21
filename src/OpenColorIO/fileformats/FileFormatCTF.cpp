@@ -1076,6 +1076,16 @@ private:
         XMLParserHelper * pImpl = (XMLParserHelper*)userData;
         try
         {
+            // A previous handler already failed and the parser is being stopped. For a
+            // self-closing element, expat still calls this handler after the start handler
+            // threw, so the element was never fully initialized (e.g. required attributes
+            // missing). Do not call end() on it, which will cause a crash; the first
+            // exception is the one reported.
+            if (pImpl && pImpl->m_pendingException)
+            {
+                return;
+            }
+
             EndElementHandlerImpl(userData, name_full);
         }
         catch (...)

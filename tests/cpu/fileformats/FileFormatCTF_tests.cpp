@@ -5188,7 +5188,20 @@ OCIO_ADD_TEST(FileFormatCTF, load_grading_curves_errors)
     OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
 <ProcessList version="2.5" id="empty">
   <GradingHueCurve inBitDepth="16f" outBitDepth="32f">
-  </GradingRGBCurve>
+  </GradingHueCurve>
+</ProcessList>
+)"), OCIO::Exception, "Required attribute 'style' is missing");
+
+    // Self-closing elements without a style attribute must throw, not crash.
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2" id="empty">
+  <GradingRGBCurve inBitDepth="32f" outBitDepth="32f"/>
+</ProcessList>
+)"), OCIO::Exception, "Required attribute 'style' is missing");
+
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2.5" id="empty">
+  <GradingHueCurve inBitDepth="32f" outBitDepth="32f"/>
 </ProcessList>
 )"), OCIO::Exception, "Required attribute 'style' is missing");
 
