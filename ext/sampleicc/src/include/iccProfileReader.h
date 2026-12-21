@@ -258,7 +258,18 @@ namespace SampleICC
 
             if (textSize)
             {
-                mText.resize(textSize + 1);
+                // The string must fit in the declared tag size (which LoadTag has already
+                // validated against the stream length). This avoids huge allocations driven by
+                // a malformed file. Note that the tag size includes the type signature, the
+                // reserved field, and the string length that have already been read.
+                constexpr icUInt32Number headerSize = 3 * sizeof(icUInt32Number);
+                if (size < headerSize || textSize > size - headerSize)
+                {
+                    mText.clear();
+                    return false;
+                }
+
+                mText.resize(static_cast<size_t>(textSize) + 1);
 
                 // Completed with '\0' if the string is smaller than the expected size.
                 const icUInt32Number readTextSize = Read8(istream, (void*)mText.c_str(), textSize);
@@ -357,7 +368,8 @@ namespace SampleICC
                     return false;
                 }
 
-                if ((nOffset + nLength) > size)
+                // Use 64-bit arithmetic to avoid wrapping.
+                if ((static_cast<uint64_t>(nOffset) + static_cast<uint64_t>(nLength)) > size)
                 {
                     return false;
                 }
@@ -365,8 +377,11 @@ namespace SampleICC
                 const icUInt32Number nNumChar = nLength / sizeof(icUInt16Number);
                 std::vector<icUInt16Number> unicodeStr(nNumChar, 0);
 
+                // Note: nNumChar may be 0, so use data() rather than &unicodeStr[0], which is
+                // undefined behavior on an empty vector.
+
                 // Completed with '\0' if the string is smaller than the expected size.
-                const icUInt32Number readTextSize = Read16(istream, (void*)&unicodeStr[0], nNumChar);
+                const icUInt32Number readTextSize = Read16(istream, (void*)unicodeStr.data(), nNumChar);
                 if (readTextSize != nNumChar)
                 {
                     return false;
@@ -661,6 +676,12 @@ namespace SampleICC
         icHeader mHeader;
         TagVector mTags;
 
+    private:
+        // Length of the stream the tags are read from. Computed once, the first time a tag is
+        // loaded, and used to validate the tag sizes. Negative if not yet known.
+        std::streamoff mStreamLength = -1;
+
+    public:
         ~IccContent()
         {
             TagVector::iterator it = mTags.begin();
@@ -698,6 +719,24 @@ namespace SampleICC
                 return NULL;
             if ((*itTag).mTagReader == NULL)
             {
+                // Make sure the tag lies within the stream, so that the declared tag size
+                // (which comes from the file) can be trusted by the type readers.
+                if (mStreamLength < 0)
+                {
+                    istream.seekg(0, std::ios::end);
+                    mStreamLength = istream.good() ?
+                        static_cast<std::streamoff>(istream.tellg()) : -1;
+                    istream.clear();
+                }
+
+                if (mStreamLength < 0
+                    || (static_cast<uint64_t>((*itTag).mTagInfo.offset)
+                        + static_cast<uint64_t>((*itTag).mTagInfo.size))
+                        > static_cast<uint64_t>(mStreamLength))
+                {
+                    return NULL;
+                }
+
                 istream.seekg((*itTag).mTagInfo.offset);
                 if (istream.good())
                 {
