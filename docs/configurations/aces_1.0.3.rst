@@ -335,7 +335,7 @@ libraries:
 - **OpenImageIO**: http://openimageio.org
 	- Detailed build instructions can be found here: `OpenImageIO Build Instructions <https://sites.google.com/site/openimageio/checking-out-and-building-openimageio>`_
 - **OpenColorIO**: http://opencolorio.org
-	- Detailed build instructions can be found here: `OpenColorIO Build Instructions <http://opencolorio.org/installation.html>`_
+	- Detailed build instructions can be found here: `OpenColorIO Build Instructions <https://opencolorio.readthedocs.io/en/latest/quick_start/installation.html>`_
 - **CTL**: https://github.com/ampas/CTL
 
 
