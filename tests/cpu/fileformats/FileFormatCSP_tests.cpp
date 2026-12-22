@@ -1124,5 +1124,28 @@ OCIO_ADD_TEST(FileFormatCSP, failures_3d)
     }
 }
 
+OCIO_ADD_TEST(FileFormatCSP, failures_metadata)
+{
+    // A metadata block that reaches the end of the stream without an END METADATA
+    // line must be rejected.
+    const std::vector<std::string> contents{
+        "CSPLUTV100\n1D\nBEGIN METADATA\n",
+        "CSPLUTV100\n1D\nBEGIN METADATA\nfoobar\n",
+        "CSPLUTV100\n3D\nBEGIN METADATA\nfoobar",
+        "CSPLUTV100\n1D\nBEGIN METADATA\nfoobar\nEND META\n\n"
+    };
+
+    for (const auto & content : contents)
+    {
+        std::istringstream lutStream(content);
+
+        // Read file.
+        std::string fileName("file.name");
+        OCIO::LocalFileFormat tester;
+        OCIO_CHECK_THROW_WHAT(tester.read(lutStream, fileName, OCIO::INTERP_DEFAULT),
+                              OCIO::Exception, "missing 'END METADATA'");
+    }
+}
+
 // TODO: More strenuous tests of prelut resampling (non-noop preluts)
 
