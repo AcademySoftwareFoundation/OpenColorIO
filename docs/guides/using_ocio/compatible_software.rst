@@ -224,7 +224,7 @@ Supported Version: >= 16
 Documentation:
 
 
-- `OpenColorIO Support <https://www.sidefx.com/docs/houdini/io/ocio.html>`__
+- `OpenColorIO Support <https://www.sidefx.com/docs/houdini/solaris/ocio.html>`__
 
 - `What's new in Houdini 16 <https://www.sidefx.com/filmtv/whats-new-h16/>`__
 
@@ -334,7 +334,7 @@ Website : `<https://natrongithub.github.io/>`__
 
 Documentation :
 
-- `Color Nodes <https://natron.readthedocs.io/en/rb-2.3/_groupColor.html>`__
+- `Color Nodes <https://natron.readthedocs.io/en/rb-2.5/_groupColor.html>`__
 
 
 Nuke (Foundry)
