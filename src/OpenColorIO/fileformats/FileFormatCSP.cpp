@@ -402,12 +402,19 @@ CachedFileRcPtr LocalFileFormat::read(std::istream & istream,
     nextline (istream, line);
     if(startswithU(line, "BEGIN METADATA"))
     {
-        while (!startswithU(line, "END METADATA") ||
-                !istream)
+        bool foundEnd = false;
+        while (!foundEnd && nextline (istream, line))
         {
-            nextline (istream, line);
-            if (!startswithU(line, "END METADATA"))
+            foundEnd = startswithU(line, "END METADATA");
+            if (!foundEnd)
                 metadata += line + "\n";
+        }
+
+        if (!foundEnd)
+        {
+            std::ostringstream os;
+            os << "Malformed csp LUT, missing 'END METADATA' in " << fileName << ".";
+            throw Exception(os.str().c_str());
         }
         lineUpdateNeeded = true;
     } // Else line update not needed.
