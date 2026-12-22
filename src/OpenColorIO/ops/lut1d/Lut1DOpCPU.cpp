@@ -612,8 +612,12 @@ IndexPair IndexPair::GetEdgeFloatValues(float fIn)
     halfVal.setBits(idxPair.valB);
     const float fB = (float) halfVal;
 
-    idxPair.fraction = (fIn - fA) / (fB - fA);
+    // At +/-HALF_MAX the two edge values are equal (and fIn has been reset to that value),
+    // so avoid the 0/0 and use a fraction of 0.
+    const float edgeDelta = fB - fA;
+    idxPair.fraction = (edgeDelta != 0.0f) ? (fIn - fA) / edgeDelta : 0.0f;
 
+    // Still needed for NaN inputs.
     if (IsNan(idxPair.fraction)) idxPair.fraction = 0.0f;
 
     return idxPair;
