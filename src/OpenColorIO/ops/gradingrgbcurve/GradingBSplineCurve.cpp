@@ -454,7 +454,12 @@ bool AdjustRGBSlopes(const std::vector<GradingControlPoint> & ctrlPnts,
     bool adjustment_done = false;
     size_t i = 0, j = 0;
     const size_t n = knots.size();
-    while (j < n)
+    const size_t numPts = ctrlPnts.size();
+    // The loop expects the knots to differ from the control point x-values exactly once per
+    // segment. Degenerate data (e.g. NaN/Inf values, or coincident x-values) can produce knots
+    // that break that assumption, so make sure that i + 1 never leaves the control points
+    // (and slopes) arrays.
+    while (j < n && (i + 1) < numPts)
     {
         if (ctrlPnts[i].m_x != knots[j])
         {
@@ -664,6 +669,25 @@ void GradingBSplineCurveImpl::validate() const
     if (numPoints != m_slopesArray.size())
     {
         throw Exception("The slopes array must be the same length as the control points.");
+    }
+
+    // Make sure all values are finite. NaN and Inf would defeat the ordering checks below
+    // (all comparisons with NaN are false) and corrupt the spline fitting.
+    for (size_t i = 0; i < numPoints; ++i)
+    {
+        if (!std::isfinite(m_controlPoints[i].m_x) || !std::isfinite(m_controlPoints[i].m_y))
+        {
+            std::ostringstream oss;
+            oss << "Control point at index " << i << " has a non-finite coordinate: x '"
+                << m_controlPoints[i].m_x << "', y '" << m_controlPoints[i].m_y << "'.";
+            throw Exception(oss.str().c_str());
+        }
+        if (!std::isfinite(m_slopesArray[i]))
+        {
+            std::ostringstream oss;
+            oss << "The slope at index " << i << " is not finite: '" << m_slopesArray[i] << "'.";
+            throw Exception(oss.str().c_str());
+        }
     }
 
     // Make sure the x-coordinates are non-decreasing.

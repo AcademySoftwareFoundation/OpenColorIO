@@ -2,6 +2,8 @@
 // Copyright Contributors to the OpenColorIO Project.
 
 
+#include <limits>
+
 #include "ops/gradingrgbcurve/GradingBSplineCurve.cpp"
 
 #include "testutils/UnitTest.h"
@@ -76,6 +78,39 @@ OCIO_ADD_TEST(GradingBSplineCurve, validate)
 
     curve->getControlPoint(1).m_x = 0.3f;
     OCIO_CHECK_NO_THROW(curve->validate());
+
+    // Non-finite values are rejected.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    curve->getControlPoint(1).m_x = nan;
+    OCIO_CHECK_THROW_WHAT(curve->validate(), OCIO::Exception, "has a non-finite coordinate");
+    curve->getControlPoint(1).m_x = inf;
+    OCIO_CHECK_THROW_WHAT(curve->validate(), OCIO::Exception, "has a non-finite coordinate");
+    curve->getControlPoint(1).m_x = 0.3f;
+
+    curve->getControlPoint(2).m_y = nan;
+    OCIO_CHECK_THROW_WHAT(curve->validate(), OCIO::Exception, "has a non-finite coordinate");
+    curve->getControlPoint(2).m_y = 0.7f;
+
+    curve->setSlope(1, nan);
+    OCIO_CHECK_THROW_WHAT(curve->validate(), OCIO::Exception, "The slope at index 1 is not finite");
+    curve->setSlope(1, 0.f);
+    OCIO_CHECK_NO_THROW(curve->validate());
+}
+
+OCIO_ADD_TEST(GradingBSplineCurve, adjust_rgb_slopes_bounds)
+{
+    // AdjustRGBSlopes must stay within the control points array even if the knots do not
+    // match the control point x-values (e.g. NaN knots from degenerate data). This test
+    // typically requires compilation with the address sanitizer on in order to fail if
+    // AdjustRGBSlopes does not check both ctrlPnts length along with knots length.
+    const std::vector<OCIO::GradingControlPoint> ctrlPnts{ { 0.f, 0.f }, { 1.f, 1.f } };
+    std::vector<float> slopes{ 1.f, 1.f };
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float> knots{ 0.f, nan, nan, nan, nan, 1.f };
+    OCIO_CHECK_NO_THROW(OCIO::AdjustRGBSlopes(ctrlPnts, slopes, knots));
+    OCIO_CHECK_EQUAL(slopes.size(), 2);
 }
 
 OCIO_ADD_TEST(GradingBSplineCurve, equals)

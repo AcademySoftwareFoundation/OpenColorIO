@@ -46,12 +46,13 @@ GradingRGBCurveImpl::GradingRGBCurveImpl(const ConstGradingBSplineCurveRcPtr & r
 GradingRGBCurveImpl::GradingRGBCurveImpl(const ConstGradingRGBCurveRcPtr & rhs)
 {
     auto impl = dynamic_cast<const GradingRGBCurveImpl *>(rhs.get());
-    if (impl)
+    if (!impl)
     {
-        for (int c = 0; c < RGB_NUM_CURVES; ++c)
-        {
-            m_curves[c] = impl->m_curves[c]->createEditableCopy();
-        }
+        throw Exception("Cannot create a grading RGB curve from a null value.");
+    }
+    for (int c = 0; c < RGB_NUM_CURVES; ++c)
+    {
+        m_curves[c] = impl->m_curves[c]->createEditableCopy();
     }
 }
 

@@ -5188,7 +5188,37 @@ OCIO_ADD_TEST(FileFormatCTF, load_grading_curves_errors)
     OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
 <ProcessList version="2.5" id="empty">
   <GradingHueCurve inBitDepth="16f" outBitDepth="32f">
+  </GradingHueCurve>
+</ProcessList>
+)"), OCIO::Exception, "Required attribute 'style' is missing");
+
+    // Non-finite control points and slopes must be rejected at load time.
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList id="nan" version="2.0">
+  <GradingRGBCurve inBitDepth="32f" outBitDepth="32f" style="log">
+    <Red><ControlPoints>0 0 nan 1</ControlPoints></Red>
   </GradingRGBCurve>
+</ProcessList>
+)"), OCIO::Exception, "has a non-finite coordinate");
+
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList id="nan" version="2.0">
+  <GradingRGBCurve inBitDepth="32f" outBitDepth="32f" style="log">
+    <Red><ControlPoints>0 0 1 1</ControlPoints><Slopes>1 nan</Slopes></Red>
+  </GradingRGBCurve>
+</ProcessList>
+)"), OCIO::Exception, "is not finite");
+
+    // Self-closing elements without a style attribute must throw, not crash.
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2" id="empty">
+  <GradingRGBCurve inBitDepth="32f" outBitDepth="32f"/>
+</ProcessList>
+)"), OCIO::Exception, "Required attribute 'style' is missing");
+
+    OCIO_CHECK_THROW_WHAT(ParseString(R"(<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2.5" id="empty">
+  <GradingHueCurve inBitDepth="32f" outBitDepth="32f"/>
 </ProcessList>
 )"), OCIO::Exception, "Required attribute 'style' is missing");
 
