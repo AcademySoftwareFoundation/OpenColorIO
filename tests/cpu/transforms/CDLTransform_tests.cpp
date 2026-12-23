@@ -562,6 +562,34 @@ OCIO_ADD_TEST(CDLTransform, style)
     }
 }
 
+OCIO_ADD_TEST(CDLTransform, inverse_clamp_after_simplification)
+{
+    auto cdl = OCIO::CDLTransform::Create();
+    cdl->setStyle(OCIO::CDL_ASC);
+    cdl->setDirection(OCIO::TRANSFORM_DIR_INVERSE);
+    static constexpr double slope[]{ 0.5, 0.5, 0.5 };
+    static constexpr double offset[]{ 0.1, 0.1, 0.1 };
+    cdl->setSlope(slope);
+    cdl->setOffset(offset);
+
+    const auto config = OCIO::Config::CreateRaw();
+    for (double saturation : { 1.0, 0.8 })
+    {
+        cdl->setSat(saturation);
+        const auto proc = config->getProcessor(cdl);
+        float reference[]{ 0.f, 0.35f, 1.f, 0.75f };
+        float optimized[]{ 0.f, 0.35f, 1.f, 0.75f };
+        proc->getOptimizedCPUProcessor(OCIO::OPTIMIZATION_NONE)->applyRGBA(reference);
+        proc->getDefaultCPUProcessor()->applyRGBA(optimized);
+
+        // Undoing slope and offset expands the range again after the input clamp.
+        OCIO_CHECK_EQUAL(optimized[0], 0.f);
+        OCIO_CHECK_CLOSE(optimized[1], reference[1], 2.e-5f);
+        OCIO_CHECK_EQUAL(optimized[2], 1.f);
+        OCIO_CHECK_EQUAL(optimized[3], 0.75f);
+    }
+}
+
 OCIO_ADD_TEST(CDLTransform, apply_optimize_simplify)
 {
     auto cdl = OCIO::CDLTransform::Create();
