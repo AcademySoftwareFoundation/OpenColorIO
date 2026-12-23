@@ -27,6 +27,8 @@ Keys:
 
 Builds one of a known set of transforms, on demand
 
+The available styles are listed in :ref:`builtin-transform-styles`.
+
 Keys:
 
 * ``style``

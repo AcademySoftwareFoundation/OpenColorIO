@@ -19,6 +19,8 @@ Authoring Configurations
 
 .. include:: transforms.rst
 
+.. include:: builtin_transforms.rst
+
 .. include:: looks_example.rst
 
 .. include:: contexts.rst
