@@ -5,6 +5,7 @@
 #include "fileformats/FileFormatCCC.cpp"
 
 #include "testutils/UnitTest.h"
+#include "UnitTestLogUtils.h"
 #include "UnitTestUtils.h"
 
 namespace OCIO = OCIO_NAMESPACE;
@@ -418,4 +419,155 @@ OCIO_ADD_TEST(FileFormatCCC, write)
 </ColorCorrectionCollection>
 )" };
     OCIO_CHECK_EQUAL(oss.str(), RESULT);
+}
+
+namespace
+{
+OCIO::LocalCachedFileRcPtr ReadCDLString(const std::string & xml)
+{
+    std::istringstream is(xml);
+
+    OCIO::LocalFileFormat tester;
+    OCIO::CachedFileRcPtr file = tester.read(is, "test.ccc", OCIO::INTERP_DEFAULT);
+
+    return OCIO::DynamicPtrCast<OCIO::LocalCachedFile>(file);
+}
+} // namespace
+
+// The schema must be determined by the XML elements, not by tag names that appear in
+// comments or processing instructions.  All of the CDL readers share CDLParser, so
+// the CCC reader is used to check each of the three schemas.
+OCIO_ADD_TEST(FileFormatCCC, root_tag_in_comment)
+{
+    const std::string correction{ R"(<ColorCorrection id="x">
+<SOPNode>
+<Slope>1 2 3</Slope>
+<Offset>0 0 0</Offset>
+<Power>1 1 1</Power>
+</SOPNode>
+<SatNode><Saturation>1</Saturation></SatNode>
+</ColorCorrection>
+)" };
+
+    const std::string ccc = "<ColorCorrectionCollection xmlns=\"urn:ASC:CDL:v1.01\">\n"
+                            + correction
+                            + "</ColorCorrectionCollection>\n";
+
+    // The long comment places the real root beyond the first 5 KB of the file.
+    std::string padding;
+    for (int i = 0; i < 100; ++i)
+    {
+        padding += std::string(64, '.') + "\n";
+    }
+
+    const std::string cdl = "<ColorDecisionList xmlns=\"urn:ASC:CDL:v1.01\">\n"
+                            "<ColorDecision>\n"
+                            + correction
+                            + "</ColorDecision>\n"
+                              "</ColorDecisionList>\n";
+
+    const std::string testCases[] = {
+        // CCC with a comment naming a CDL root.
+        "<!-- <ColorDecisionList> -->\n" + ccc,
+        // CCC with a processing instruction naming a CDL root.
+        "<?note <ColorDecisionList> ?>\n" + ccc,
+        // CC with a comment naming a CDL root.
+        "<!-- <ColorDecisionList> -->\n" + correction,
+        // CDL with a large (>5k) comment naming a CCC root.
+        // (This is handled for now, though it would be reasonable to reject it.)
+        "<!-- <ColorCorrectionCollection>\n" + padding + "-->\n" + cdl
+    };
+
+    for (const auto & xml : testCases)
+    {
+        OCIO::LocalCachedFileRcPtr file;
+        OCIO_CHECK_NO_THROW(file = ReadCDLString(xml));
+        OCIO_REQUIRE_ASSERT(file);
+        OCIO_REQUIRE_EQUAL(file->m_transformVec.size(), 1);
+
+        double slope[3] = { 0., 0., 0. };
+        file->m_transformVec[0]->getSlope(slope);
+        OCIO_CHECK_EQUAL(slope[2], 3.);
+    }
+
+    // Without a tag name in the comment, the CDL file above is rejected since no tag is
+    // found in the first 5 KB.  This confirms that the padding is long enough for that
+    // test case to depend on the tag named in the comment.
+    OCIO_CHECK_THROW_WHAT(ReadCDLString("<!--\n" + padding + "-->\n" + cdl),
+                          OCIO::Exception, "No CDL, CCC, or CC element found");
+
+    // A tag named only in a comment does not make this a CDL file.
+    {
+        OCIO::LogGuard log;
+        OCIO::SetLoggingLevel(OCIO::LOGGING_LEVEL_WARNING);
+        OCIO_CHECK_THROW_WHAT(ReadCDLString("<Other>\n<!-- <ColorDecisionList> -->\n</Other>\n"),
+                              OCIO::Exception, "CDL parsing error: No CDL, CCC, or CC element found.");
+        OCIO_CHECK_EQUAL(log.output(), "[OpenColorIO Warning]: test.ccc(1): Unrecognized element "
+                                       "'Other' where its parent is '' (0): : Unknown element.\n");
+    }
+}
+
+OCIO_ADD_TEST(FileFormatCCC, malformed_without_cdl_element)
+{
+    // Content without a CDL, CCC, or CC element must produce an exception, not a crash.
+    {
+        OCIO_CHECK_THROW_WHAT(ReadCDLString("<ProcessList>\n</ProcessList>\n"), OCIO::Exception,
+                              "No CDL, CCC, or CC element found");
+    }
+    {
+        // This name is deliberately not a CDL element.  It begins with "<ColorDecisionList"
+        // so that it passes the initial text search and is rejected by the XML parsing.
+        OCIO::LogGuard log;
+        OCIO::SetLoggingLevel(OCIO::LOGGING_LEVEL_WARNING);
+        OCIO_CHECK_THROW_WHAT(ReadCDLString("<ColorDecisionListNotReally/>"), OCIO::Exception,
+                              "No CDL, CCC, or CC element found");
+        OCIO_CHECK_EQUAL(log.output(), "[OpenColorIO Warning]: test.ccc(1): Unrecognized element "
+                                       "'ColorDecisionListNotReally' where its parent is '' (0): : "
+                                       "Unknown element.\n");
+    }
+}
+
+OCIO_ADD_TEST(FileFormatCCC, valid_empty_elements)
+{
+    {
+        // An empty correction loads as an identity CDL.
+        OCIO::LocalCachedFileRcPtr file;
+        OCIO_CHECK_NO_THROW(file = ReadCDLString("<ColorCorrection/>"));
+        OCIO_REQUIRE_ASSERT(file);
+        OCIO_REQUIRE_EQUAL(file->m_transformVec.size(), 1);
+
+        const auto & cdl = file->m_transformVec[0];
+        OCIO_CHECK_EQUAL(std::string(cdl->getID()), "");
+
+        double slope[3] = { 0., 0., 0. };
+        double offset[3] = { 1., 1., 1. };
+        double power[3] = { 0., 0., 0. };
+        cdl->getSlope(slope);
+        cdl->getOffset(offset);
+        cdl->getPower(power);
+        for (int i = 0; i < 3; ++i)
+        {
+            OCIO_CHECK_EQUAL(slope[i], 1.);
+            OCIO_CHECK_EQUAL(offset[i], 0.);
+            OCIO_CHECK_EQUAL(power[i], 1.);
+        }
+        OCIO_CHECK_EQUAL(cdl->getSat(), 1.);
+    }
+    {
+        // The empty CDL and CCC containers load without any corrections.
+        const std::string testCases[] = {
+            "<ColorDecisionList/>",
+            "<ColorCorrectionCollection/>"
+        };
+
+        for (const auto & xml : testCases)
+        {
+            OCIO::LocalCachedFileRcPtr file;
+            OCIO_CHECK_NO_THROW(file = ReadCDLString(xml));
+            OCIO_REQUIRE_ASSERT(file);
+            OCIO_CHECK_EQUAL(file->m_transformVec.size(), 0);
+            OCIO_CHECK_EQUAL(file->m_transformMap.size(), 0);
+            OCIO_CHECK_EQUAL(file->m_metadata.getNumChildrenElements(), 0);
+        }
+    }
 }
