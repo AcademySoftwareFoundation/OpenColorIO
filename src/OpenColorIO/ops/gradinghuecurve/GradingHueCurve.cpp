@@ -103,6 +103,10 @@ GradingHueCurveImpl::GradingHueCurveImpl(
    ConstGradingBSplineCurveRcPtr satLum,
    ConstGradingBSplineCurveRcPtr hueFx)
 {
+    if (!hueHue || !hueSat || !hueLum || !lumSat || !satSat || !lumLum || !satLum || !hueFx)
+    {
+        throw Exception("All curves have to be defined");
+    }
     m_curves[HUE_HUE] = hueHue->createEditableCopy();
     m_curves[HUE_SAT] = hueSat->createEditableCopy();
     m_curves[HUE_LUM] = hueLum->createEditableCopy();
@@ -116,14 +120,15 @@ GradingHueCurveImpl::GradingHueCurveImpl(
 GradingHueCurveImpl::GradingHueCurveImpl(const ConstGradingHueCurveRcPtr & rhs)
 {
     auto impl = dynamic_cast<const GradingHueCurveImpl *>(rhs.get());
-    if (impl)
+    if (!impl)
     {
-        for (int c = 0; c < HUE_NUM_CURVES; ++c)
-        {
-            m_curves[c] = impl->m_curves[c]->createEditableCopy();
-        }
-        m_drawCurveOnly = rhs->getDrawCurveOnly();
+        throw Exception("Cannot create a grading hue curve from a null value.");
     }
+    for (int c = 0; c < HUE_NUM_CURVES; ++c)
+    {
+        m_curves[c] = impl->m_curves[c]->createEditableCopy();
+    }
+    m_drawCurveOnly = rhs->getDrawCurveOnly();
 }
 
 GradingHueCurveRcPtr GradingHueCurveImpl::createEditableCopy() const

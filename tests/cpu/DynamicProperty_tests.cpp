@@ -656,3 +656,53 @@ OCIO_ADD_TEST(DynamicPropertyImpl, get_as)
     asPrimary->setValue(gplog);
     OCIO_CHECK_EQUAL(dpImpl0->getValue(), gplog);
 }
+
+OCIO_ADD_TEST(DynamicPropertyImpl, null_values)
+{
+    // Setting a null value should throw rather than crash.
+
+    const OCIO::ConstGradingRGBCurveRcPtr nullRGBCurve;
+    const OCIO::ConstGradingHueCurveRcPtr nullHueCurve;
+
+    auto rgbTransform = OCIO::GradingRGBCurveTransform::Create(OCIO::GRADING_LOG);
+    rgbTransform->makeDynamic();
+    OCIO_CHECK_THROW_WHAT(rgbTransform->setValue(nullRGBCurve), OCIO::Exception,
+                          "Cannot set a null value on a grading RGB curve");
+
+    auto hueTransform = OCIO::GradingHueCurveTransform::Create(OCIO::GRADING_LOG);
+    hueTransform->makeDynamic();
+    OCIO_CHECK_THROW_WHAT(hueTransform->setValue(nullHueCurve), OCIO::Exception,
+                          "Cannot set a null value on a grading hue curve");
+
+    auto config = OCIO::Config::CreateRaw();
+    auto group = OCIO::GroupTransform::Create();
+    group->appendTransform(rgbTransform);
+    group->appendTransform(hueTransform);
+    auto cpu = config->getProcessor(group)->getDefaultCPUProcessor();
+
+    auto dpRGB = cpu->getDynamicProperty(OCIO::DYNAMIC_PROPERTY_GRADING_RGBCURVE);
+    auto rgbProp = OCIO::DynamicPropertyValue::AsGradingRGBCurve(dpRGB);
+    OCIO_CHECK_THROW_WHAT(rgbProp->setValue(nullRGBCurve), OCIO::Exception,
+                          "Cannot set a null value on a grading RGB curve");
+    // The previous value is kept.
+    OCIO_REQUIRE_ASSERT(rgbProp->getValue());
+
+    auto dpHue = cpu->getDynamicProperty(OCIO::DYNAMIC_PROPERTY_GRADING_HUECURVE);
+    auto hueProp = OCIO::DynamicPropertyValue::AsGradingHueCurve(dpHue);
+    OCIO_CHECK_THROW_WHAT(hueProp->setValue(nullHueCurve), OCIO::Exception,
+                          "Cannot set a null value on a grading hue curve");
+    OCIO_REQUIRE_ASSERT(hueProp->getValue());
+
+    // Curve factories must not build objects holding null curves.
+
+    OCIO_CHECK_THROW_WHAT(OCIO::GradingRGBCurve::Create(nullRGBCurve), OCIO::Exception,
+                          "Cannot create a grading RGB curve from a null value");
+    OCIO_CHECK_THROW_WHAT(OCIO::GradingHueCurve::Create(nullHueCurve), OCIO::Exception,
+                          "Cannot create a grading hue curve from a null value");
+
+    auto curve = OCIO::GradingBSplineCurve::Create({ { 0.f, 0.f }, { 1.f, 1.f } });
+    const OCIO::ConstGradingBSplineCurveRcPtr nullCurve;
+    OCIO_CHECK_THROW_WHAT(OCIO::GradingHueCurve::Create(curve, curve, curve, curve,
+                                                        curve, curve, curve, nullCurve),
+                          OCIO::Exception, "All curves have to be defined");
+}

@@ -215,6 +215,10 @@ const ConstGradingRGBCurveRcPtr & DynamicPropertyGradingRGBCurveImpl::getValue()
 
 void DynamicPropertyGradingRGBCurveImpl::setValue(const ConstGradingRGBCurveRcPtr & value)
 {
+    if (!value)
+    {
+        throw Exception("Cannot set a null value on a grading RGB curve dynamic property.");
+    }
     value->validate();
 
     m_gradingRGBCurve = value->createEditableCopy();
@@ -314,6 +318,10 @@ const ConstGradingHueCurveRcPtr & DynamicPropertyGradingHueCurveImpl::getValue()
 
 void DynamicPropertyGradingHueCurveImpl::setValue(const ConstGradingHueCurveRcPtr & value)
 {
+    if (!value)
+    {
+        throw Exception("Cannot set a null value on a grading hue curve dynamic property.");
+    }
     value->validate();
 
     m_gradingHueCurve = value->createEditableCopy();
