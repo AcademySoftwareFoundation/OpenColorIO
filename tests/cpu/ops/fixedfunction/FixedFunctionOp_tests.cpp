@@ -227,6 +227,29 @@ OCIO_ADD_TEST(FixedFunctionOp, rec2100_surround_inv)
     }
 }
 
+OCIO_ADD_TEST(FixedFunctionOp, rec2100_surround_optimize_ctf_precision)
+{
+    // A param written by the CTF writer keeps 15 digits: the pair must still cancel.
+    OCIO::OpRcPtrVec ops;
+    OCIO_CHECK_NO_THROW(OCIO::CreateFixedFunctionOp(
+        ops, OCIO::FixedFunctionOpData::REC2100_SURROUND_INV, { 0.833333333333333 }));
+    OCIO_CHECK_NO_THROW(OCIO::CreateFixedFunctionOp(
+        ops, OCIO::FixedFunctionOpData::REC2100_SURROUND_FWD, { 0.8333333333333334 }));
+    OCIO_CHECK_NO_THROW(ops.finalize());
+    OCIO_CHECK_NO_THROW(ops.optimize(OCIO::OPTIMIZATION_LOSSLESS));
+    OCIO_CHECK_EQUAL(ops.size(), 0);
+
+    // Genuinely different params are kept.
+    ops.clear();
+    OCIO_CHECK_NO_THROW(OCIO::CreateFixedFunctionOp(
+        ops, OCIO::FixedFunctionOpData::REC2100_SURROUND_INV, { 0.8334 }));
+    OCIO_CHECK_NO_THROW(OCIO::CreateFixedFunctionOp(
+        ops, OCIO::FixedFunctionOpData::REC2100_SURROUND_FWD, { 0.8333333333333334 }));
+    OCIO_CHECK_NO_THROW(ops.finalize());
+    OCIO_CHECK_NO_THROW(ops.optimize(OCIO::OPTIMIZATION_LOSSLESS));
+    OCIO_CHECK_EQUAL(ops.size(), 2);
+}
+
 OCIO_ADD_TEST(FixedFunctionOp, create_transform)
 {
     const OCIO::FixedFunctionOpData::Params data{ 0.5 };

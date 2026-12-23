@@ -7,6 +7,7 @@
 #include <OpenColorIO/OpenColorIO.h>
 
 #include "ops/fixedfunction/FixedFunctionOpData.h"
+#include "MathUtils.h"
 #include "Platform.h"
 
 namespace OCIO_NAMESPACE
@@ -868,10 +869,20 @@ bool FixedFunctionOpData::isInverse(ConstFixedFunctionOpDataRcPtr & r) const
     const auto thisStyle = getStyle();
     if (REC2100_SURROUND_FWD == thisStyle || REC2100_SURROUND_INV == thisStyle)
     {
-        // Check for the case where the styles are the same but the parameter is inverted.
-        if (thisStyle == r->getStyle())
+        // The CTF writer only keeps 15 significant digits, so a parameter that went through a
+        // file may differ from its exact inverse by a few ulps. Compare with a tight relative
+        // tolerance rather than exact equality (operator== stays exact).
+        constexpr double tol = 1e-12;
+        const auto rStyle = r->getStyle();
+        if (thisStyle == rStyle)
         {
-            return m_params[0] == 1. / r->m_params[0];
+            // Same style: the parameter must be inverted.
+            return EqualWithRelError(m_params[0], 1. / r->m_params[0], tol);
+        }
+        if (REC2100_SURROUND_FWD == rStyle || REC2100_SURROUND_INV == rStyle)
+        {
+            // Opposite styles: the parameter must be the same.
+            return EqualWithRelError(m_params[0], r->m_params[0], tol);
         }
     }
     return *r == *inverse();

@@ -335,6 +335,33 @@ OCIO_ADD_TEST(FixedFunctionOpData, is_inverse)
     OCIO_CHECK_ASSERT(!f_s_inv2->isInverse(f_s_inv2));
     OCIO_CHECK_ASSERT(!f_s_inv1->isInverse(f_s_inv2));
 
+    // Params round-tripped through a CTF file keep 15 significant digits only.
+    auto f_t = std::make_shared<const OCIO::FixedFunctionOpData>(
+        OCIO::FixedFunctionOpData::REC2100_SURROUND_FWD,
+        OCIO::FixedFunctionOpData::Params{ 0.8333333333333334 });
+    auto f_t_inv = std::make_shared<const OCIO::FixedFunctionOpData>(
+        OCIO::FixedFunctionOpData::REC2100_SURROUND_INV,
+        OCIO::FixedFunctionOpData::Params{ 0.833333333333333 });
+    auto f_t_rec = std::make_shared<const OCIO::FixedFunctionOpData>(
+        OCIO::FixedFunctionOpData::REC2100_SURROUND_FWD,
+        OCIO::FixedFunctionOpData::Params{ 1.2000000000000002 });
+    OCIO_CHECK_ASSERT(f_t->isInverse(f_t_inv));
+    OCIO_CHECK_ASSERT(f_t_inv->isInverse(f_t));
+    OCIO_CHECK_ASSERT(f_t->isInverse(f_t_rec));
+    // operator== remains exact.
+    OCIO_CHECK_ASSERT(!(*f_t == *f_t_inv->inverse()));
+
+    // Genuinely different params must not cancel.
+    auto f_n = std::make_shared<const OCIO::FixedFunctionOpData>(
+        OCIO::FixedFunctionOpData::REC2100_SURROUND_INV,
+        OCIO::FixedFunctionOpData::Params{ 0.8334 });
+    auto f_n_rec = std::make_shared<const OCIO::FixedFunctionOpData>(
+        OCIO::FixedFunctionOpData::REC2100_SURROUND_FWD,
+        OCIO::FixedFunctionOpData::Params{ 1.2 });
+    OCIO_CHECK_ASSERT(!f_t->isInverse(f_n));
+    OCIO_CHECK_ASSERT(!f_n->isInverse(f_t));
+    OCIO_CHECK_ASSERT(!f_n->isInverse(f_n_rec));
+
     OCIO::FixedFunctionOpData::Params p0 = {};
     auto f_g = std::make_shared<const OCIO::FixedFunctionOpData>(
         OCIO::FixedFunctionOpData::ACES_GLOW_03_FWD, p0);
