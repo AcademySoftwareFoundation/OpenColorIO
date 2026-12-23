@@ -614,6 +614,32 @@ OCIO_ADD_TEST(FileFormatHDL, read_3d_1d)
     }
 }
 
+OCIO_ADD_TEST(FileFormatHDL, read_3d_1d_missing_prelut_size)
+{
+    // A 3d+1d LUT needs both a cube size and a prelut size on the Length line.
+    // With only one value, the parser must throw rather than read past the end
+    // of the parsed sizes.
+    std::ostringstream strebuf;
+    strebuf << "Version 3" << "\n";
+    strebuf << "Format any" << "\n";
+    strebuf << "Type 3d+1d" << "\n";
+    strebuf << "From 0 1" << "\n";
+    strebuf << "To 0 1" << "\n";
+    strebuf << "Black 0" << "\n";
+    strebuf << "White 1" << "\n";
+    strebuf << "Length 2" << "\n";
+    strebuf << "LUT:" << "\n";
+
+    std::istringstream simple3D1D;
+    simple3D1D.str(strebuf.str());
+
+    std::string emptyString;
+    OCIO::LocalFileFormat tester;
+    OCIO_CHECK_THROW_WHAT(tester.read(simple3D1D, emptyString, OCIO::INTERP_DEFAULT),
+                          OCIO::Exception,
+                          "requires both a cube size and a prelut size");
+}
+
 OCIO_ADD_TEST(FileFormatHDL, bake_3d_1d)
 {
     // check baker output

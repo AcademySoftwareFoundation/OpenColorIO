@@ -487,6 +487,11 @@ LocalFileFormat::read(std::istream & istream,
 
         if(cachedFile->hdltype == "3d+1d")
         {
+            if(lut_sizes.size() < 2)
+            {
+                throw Exception("A '3d+1d' Houdini LUT requires both a cube size and a "
+                                "prelut size on the 'Length' line.");
+            }
             size_prelut = lut_sizes[1];
             if(size_prelut < 2 || size_prelut > static_cast<long>(Max1DLUTLength))
             {
