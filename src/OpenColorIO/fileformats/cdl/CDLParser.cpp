@@ -65,6 +65,12 @@ protected:
 
     void throwMessage(const std::string & error) const;
 
+    // Start the parsing of elements until the schema is known.  The first CDL,
+    // CCC, or CC element determines the handler used for it and what follows.
+    static void StartElementHandlerDetectSchema(void *userData,
+                                                const XML_Char *name,
+                                                const XML_Char **atts);
+
     // Start the parsing of one element in the CDL schema.
     static void StartElementHandlerCDL(void *userData,
                                        const XML_Char *name,
@@ -143,8 +149,8 @@ protected:
     // Reset the parsing.
     void reset();
 
-    // Use the buffer string to detect the input schema and
-    // initialize the related element handlers.
+    // Reject a buffer that does not mention any of the schemas and
+    // initialize the handlers.
     void initializeHandlers(const char* buffer);
 
     // Validate if the parsed file or buffer was successful.
@@ -301,55 +307,44 @@ const CDLParsingInfoRcPtr & CDLParser::Impl::getCDLParsingInfo() const
     return m_parsingInfo;
 }
 
-bool FindRootElement(const std::string& header, const std::string& tag)
+bool FindElementTag(const std::string& header, const std::string& tag)
 {
-    // Find root element tag at beginning of the file.
     const std::string pattern = std::string("<") + tag;
     return strstr(header.c_str(), pattern.c_str()) != 0x0;
 }
 
 void CDLParser::Impl::initializeHandlers(const char* buffer)
 {
+    // This is only a quick way to reject other types of file.  It does not
+    // determine the schema since the text may be within a comment.
+    if (!FindElementTag(buffer, CDL_TAG_COLOR_DECISION_LIST) &&
+        !FindElementTag(buffer, CDL_TAG_COLOR_CORRECTION_COLLECTION) &&
+        !FindElementTag(buffer, CDL_TAG_COLOR_CORRECTION))
+    {
+        throwMessage("CDL parsing error: No CDL, CCC, or CC element found");
+    }
+
     XML_SetUserData(m_parser, this);
     XML_SetCharacterDataHandler(m_parser, CharacterDataHandler);
-
-    if (FindRootElement(buffer, CDL_TAG_COLOR_DECISION_LIST))
-    {
-        XML_SetElementHandler(m_parser,
-                              StartElementHandlerCDL,
-                              EndElementHandler);
-    }
-    else if (FindRootElement(buffer, CDL_TAG_COLOR_CORRECTION_COLLECTION))
-    {
-        XML_SetElementHandler(m_parser,
-                              StartElementHandlerCCC,
-                              EndElementHandler);
-        m_isCCC = true;
-    }
-    else if (FindRootElement(buffer, CDL_TAG_COLOR_CORRECTION))
-    {
-        XML_SetElementHandler(m_parser,
-                              StartElementHandlerCC,
-                              EndElementHandler);
-        m_isCC = true;
-
-        // If parsing a CC, initialize the TransformList explicitly.
-        m_parsingInfo = std::make_shared<CDLParsingInfo>();
-    }
-    else
-    {
-        throwMessage("Missing CDL tag");
-    }
+    XML_SetElementHandler(m_parser,
+                          StartElementHandlerDetectSchema,
+                          EndElementHandler);
 }
 
 void CDLParser::Impl::validateParsing() const
 {
     if (!m_elms.empty())
     {
-        std::string error("CDL parsing error (no closing tag for '");
+        std::string error("CDL parsing error: No closing tag for '");
         error += m_elms.back()->getName().c_str();
-        error += ")";
+        error += "'";
         throwMessage(error);
+    }
+
+    // The parsing info is only created when a CDL, CCC, or CC element is found.
+    if (!getCDLParsingInfo())
+    {
+        throwMessage("CDL parsing error: No CDL, CCC, or CC element found");
     }
 
     const CDLTransformVec& pTransformList = getCDLParsingInfo()->m_transforms;
@@ -436,6 +431,56 @@ bool CDLParser::Impl::IsValidDescriptionTag(const std::string& currentId,
                           (0 == strcmp(parId, TAG_SATNODEALT));
 
     return isDesc || (isInputViewingDesc && !isSOPSat);
+}
+
+void CDLParser::Impl::StartElementHandlerDetectSchema(void *userData,
+                                                      const XML_Char *name,
+                                                      const XML_Char **atts)
+{
+    CDLParser::Impl* pImpl = (CDLParser::Impl*)userData;
+    try
+    {
+        if (IsValidStartElement(pImpl, name))
+        {
+            XML_StartElementHandler handler = nullptr;
+            if (0 == strcmp(name, CDL_TAG_COLOR_DECISION_LIST))
+            {
+                handler = StartElementHandlerCDL;
+            }
+            else if (0 == strcmp(name, CDL_TAG_COLOR_CORRECTION_COLLECTION))
+            {
+                handler = StartElementHandlerCCC;
+                pImpl->m_isCCC = true;
+            }
+            else if (0 == strcmp(name, CDL_TAG_COLOR_CORRECTION))
+            {
+                handler = StartElementHandlerCC;
+                pImpl->m_isCC = true;
+
+                // If parsing a CC, initialize the TransformList explicitly.
+                pImpl->m_parsingInfo = std::make_shared<CDLParsingInfo>();
+            }
+
+            if (handler)
+            {
+                XML_SetStartElementHandler(pImpl->m_parser, handler);
+                handler(userData, name, atts);
+            }
+            else
+            {
+                HandleUnknownStartElement(pImpl, name);
+                pImpl->m_elms.back()->start(atts);
+            }
+        }
+    }
+    catch (...)
+    {
+        if (pImpl && !pImpl->m_pendingException)
+        {
+            pImpl->m_pendingException = std::current_exception();
+            XML_StopParser(pImpl->m_parser, XML_FALSE);
+        }
+    }
 }
 
 void CDLParser::Impl::StartElementHandlerCDL(void *userData,
