@@ -5,6 +5,9 @@
 #include <OpenColorIO/OpenColorIO.h>
 
 #include "apputils/argparse.h"
+#ifdef OCIO_IMAGEIO_ENABLED
+#include "imageio.h"
+#endif
 #include "utils/StringUtils.h"
 
 #include <chrono>
@@ -139,10 +142,19 @@ void ProcessLines(CustomMeasure & m,
     m.pause();
 }
 
+size_t GetChannelSizeInBytes(OCIO::BitDepth bd)
+{
+    if (bd == OCIO::BIT_DEPTH_UINT8) return 1;
+    if (bd == OCIO::BIT_DEPTH_UINT16 || bd == OCIO::BIT_DEPTH_F16) return 2;
+    if (bd == OCIO::BIT_DEPTH_F32) return 4;
+    throw OCIO::Exception(("Unsupported bit-depth: " + std::string(OCIO::BitDepthToString(bd))).c_str());
+}
+
 // Process the complete image pixel per pixel.
-void ProcessPixels(CustomMeasure & m,
-                   OCIO::ConstCPUProcessorRcPtr & cpuProcessor,
-                   const OCIO::PackedImageDesc & img)
+template<bool IsRGB>
+void ProcessPixelsImpl(CustomMeasure & m,
+                       OCIO::ConstCPUProcessorRcPtr & cpuProcessor,
+                       const OCIO::PackedImageDesc & img)
 {
     // Always process the same complete image.
     char * lineToProcess = reinterpret_cast<char *>(img.getData());
@@ -154,7 +166,10 @@ void ProcessPixels(CustomMeasure & m,
         char * pixelToProcess = lineToProcess;
         for(int w=0; w<img.getWidth(); ++w)
         {
-            cpuProcessor->applyRGBA(reinterpret_cast<float*>(pixelToProcess));
+            if constexpr (IsRGB)
+                cpuProcessor->applyRGB(reinterpret_cast<float*>(pixelToProcess));
+            else
+                cpuProcessor->applyRGBA(reinterpret_cast<float*>(pixelToProcess));
 
             // Find the next pixel.
             pixelToProcess += img.getXStrideBytes();
@@ -167,14 +182,20 @@ void ProcessPixels(CustomMeasure & m,
     m.pause();
 }
 
+void ProcessPixels(CustomMeasure & m, OCIO::ConstCPUProcessorRcPtr & cpuProcessor, const OCIO::PackedImageDesc & img)
+{
+    if (img.getNumChannels() == 3) ProcessPixelsImpl<true>(m, cpuProcessor, img);
+    else ProcessPixelsImpl<false>(m, cpuProcessor, img);
+}
+
 int main(int argc, const char **argv)
 {
     bool help = false;
     bool verbose = false;
     signed int testType = -1;
-    std::string transformFile;
+    std::string transformFile, imageFile;
     std::string inColorSpace, outColorSpace, display, view;
-    std::string inBitDepthStr("f32"), outBitDepthStr("f32");
+    std::string inBitDepthStr, outBitDepthStr;
     unsigned iterations = 50;
     bool nocache = false, nooptim = false;
 
@@ -209,11 +230,13 @@ int main(int argc, const char **argv)
                                             "(Deprecated) Provide the input and (display, view) pair to apply on the image",
                "--invertview %s %s %s",     &display, &view, &outColorSpace,
                                             "Provide the (display, view) pair and output color space to apply on the image",
+               "--image %s",                &imageFile,
+                                            "Provide the filepath of the image to process",
                "--iconfig %s",              &inputconfig,
                                             "Input .ocio configuration file (default: $OCIO)",
                "--iter %d",                 &iterations, "Provide the number of iterations on the processing. Default is 50",
                "--bitdepths %s %s",         &inBitDepthStr, &outBitDepthStr,
-                                            "Provide input and output bit-depths (i.e. ui16, f32). Default is f32",
+                                            "Provide input and output bit-depths (i.e. ui8, ui16, f16, f32). Default is f32 (or image bit-depth with --image)",
                "--nocache",                 &nocache, 
                                             "Bypass all caches. Default is false",
                "--nooptim",                 &nooptim, 
@@ -233,9 +256,20 @@ int main(int argc, const char **argv)
         return 0;
     }
 
+#ifndef OCIO_IMAGEIO_ENABLED
+    if (!imageFile.empty())
+    {
+        std::cerr << "Compiled without OpenImageIO or OpenEXR support, --image is not available." << std::endl;
+        return 1;
+    }
+#endif
+
     if (verbose)
     {
         std::cout << std::endl;
+#ifdef OCIO_IMAGEIO_ENABLED
+        std::cout << OCIO::ImageIO::GetVersion() << std::endl;
+#endif
         std::cout << "OCIO Version: " << OCIO::GetVersion() << std::endl;
     }
 
@@ -435,6 +469,8 @@ int main(int argc, const char **argv)
             {
                 bd = OCIO::BIT_DEPTH_UINT16;
             }
+            else if (str == "f16") bd = OCIO::BIT_DEPTH_F16;
+            else if (str == "ui8") bd = OCIO::BIT_DEPTH_UINT8;
             else
             {
                 std::string err("Unsupported bit-depth: ");
@@ -445,8 +481,23 @@ int main(int argc, const char **argv)
             return bd;
         };
 
-        const OCIO::BitDepth inBitDepth  = GetBitDepthFromString(inBitDepthStr);
-        const OCIO::BitDepth outBitDepth = GetBitDepthFromString(outBitDepthStr);
+        OCIO::BitDepth inBitDepth = inBitDepthStr.empty() ? OCIO::BIT_DEPTH_F32 : GetBitDepthFromString(inBitDepthStr);
+#ifdef OCIO_IMAGEIO_ENABLED
+        OCIO::ImageIO img;
+        if (!imageFile.empty())
+        {
+            std::cout << std::endl << "Loading " << imageFile << std::endl;
+            {
+                CustomMeasure m("Load image:\t\t\t\t");
+                img.read(imageFile, inBitDepthStr.empty() ? OCIO::BIT_DEPTH_UNKNOWN : inBitDepth);
+            }
+            if (img.getNumChannels() != 3 && img.getNumChannels() != 4)
+                throw OCIO::Exception("Only 3-channel (RGB) and 4-channel (RGBA) images are supported.");
+            std::cout << img.getImageDescStr() << std::endl;
+            inBitDepth = img.getBitDepth();
+        }
+#endif
+        const OCIO::BitDepth outBitDepth = outBitDepthStr.empty() ? inBitDepth : GetBitDepthFromString(outBitDepthStr);
 
         // Get the optimized processor.
         OCIO::ConstProcessorRcPtr optProcessor;
@@ -516,11 +567,8 @@ int main(int argc, const char **argv)
 
         // Create an arbitrary 4K RGBA image.
 
-        static constexpr size_t width  = 3840;
-        static constexpr size_t height = 2160;
-        static constexpr size_t numChannels = 4;
-
-        static constexpr size_t maxElts = width * height;
+        long width = 3840, height = 2160, numChannels = 4;
+        const size_t maxElts = static_cast<size_t>(width) * height;
 
         std::vector<float> img_f32_ref;
         std::vector<uint16_t> img_ui16_ref;
@@ -534,7 +582,7 @@ int main(int argc, const char **argv)
         static constexpr size_t length   = 201;
         static constexpr float stepValue = 1.0f / ((float)length - 1.0f);
 
-        if (inBitDepth == OCIO::BIT_DEPTH_F32)
+        if (imageFile.empty() && inBitDepth == OCIO::BIT_DEPTH_F32)
         {
             static constexpr float min   = -1.0f;
             static constexpr float max   =  2.0f;
@@ -557,7 +605,7 @@ int main(int argc, const char **argv)
                 img_f32_ref[numChannels * idx + 3] = adjustValue( float(idx) / maxElts );
             }
         }
-        else // request an integer image
+        else if (imageFile.empty() && inBitDepth == OCIO::BIT_DEPTH_UINT16)
         {
             img_ui16_ref.resize(maxElts * numChannels);
 
@@ -576,6 +624,25 @@ int main(int argc, const char **argv)
                 img_ui16_ref[numChannels * idx + 3] = adjustValue( float(idx) / maxElts );
             }
         }
+        else if (imageFile.empty())
+            throw OCIO::Exception("Synthetic image only supports ui16 and f32 input bit-depths.");
+
+        const uint8_t * refData = nullptr;
+        size_t refBytes = 0;
+        if (!imageFile.empty())
+        {
+#ifdef OCIO_IMAGEIO_ENABLED
+            width = img.getWidth(); height = img.getHeight(); numChannels = img.getNumChannels();
+            refData = img.getData(); refBytes = static_cast<size_t>(img.getImageBytes());
+#endif
+        }
+        else
+        {
+            refData = inBitDepth == OCIO::BIT_DEPTH_F32
+                ? reinterpret_cast<const uint8_t *>(img_f32_ref.data())
+                : reinterpret_cast<const uint8_t *>(img_ui16_ref.data());
+            refBytes = maxElts * numChannels * GetChannelSizeInBytes(inBitDepth);
+        }
 
         if(testType==0 || testType==-1)
         {
@@ -587,11 +654,8 @@ int main(int argc, const char **argv)
 
                 for(unsigned iter=0; iter<iterations; ++iter)
                 {
-                    std::vector<float>    inImg_f32  = img_f32_ref;
-                    std::vector<uint16_t> inImg_ui16 = img_ui16_ref;
-
-                    OCIO::PackedImageDesc imgDesc(inBitDepth == OCIO::BIT_DEPTH_F32
-                                                    ? (void*)&inImg_f32[0] : (void*)&inImg_ui16[0], 
+                    std::vector<uint8_t> inImg(refData, refData + refBytes);
+                    OCIO::PackedImageDesc imgDesc(inImg.data(),
                                                   width, 
                                                   height,
                                                   numChannels,
@@ -610,11 +674,8 @@ int main(int argc, const char **argv)
             // Process the complete image with input and output buffers.
 
             {
-                std::vector<float>    inImg_f32 = img_f32_ref;
-                std::vector<uint16_t> inImg_ui16 = img_ui16_ref;
-
-                OCIO::PackedImageDesc inImgDesc(inBitDepth == OCIO::BIT_DEPTH_F32
-                                                    ? (void*)&inImg_f32[0] : (void*)&inImg_ui16[0], 
+                std::vector<uint8_t> inImg(refData, refData + refBytes);
+                OCIO::PackedImageDesc inImgDesc(inImg.data(),
                                                 width, 
                                                 height,
                                                 numChannels,
@@ -623,14 +684,8 @@ int main(int argc, const char **argv)
                                                 OCIO::AutoStride,
                                                 OCIO::AutoStride);
 
-                std::vector<float> outImg_f32 = img_f32_ref;
-                outImg_f32.resize(outBitDepth == OCIO::BIT_DEPTH_F32 ? width * height * numChannels : 0);
-
-                std::vector<uint16_t> outImg_ui16 = img_ui16_ref;
-                outImg_ui16.resize(outBitDepth == OCIO::BIT_DEPTH_UINT16 ? width * height * numChannels : 0);
-
-                OCIO::PackedImageDesc outImgDesc(outBitDepth == OCIO::BIT_DEPTH_F32 
-                                                    ? (void*)&outImg_f32[0] : (void*)&outImg_ui16[0], 
+                std::vector<uint8_t> outImg(static_cast<size_t>(width) * height * numChannels * GetChannelSizeInBytes(outBitDepth));
+                OCIO::PackedImageDesc outImgDesc(outImg.data(),
                                                  width, 
                                                  height,
                                                  numChannels,
@@ -660,11 +715,8 @@ int main(int argc, const char **argv)
         {
             // Process line by line.
 
-            std::vector<float>    inImg_f32  = img_f32_ref;
-            std::vector<uint16_t> inImg_ui16 = img_ui16_ref;
-
-            OCIO::PackedImageDesc inImgDesc(inBitDepth == OCIO::BIT_DEPTH_F32
-                                                ? (void*)&inImg_f32[0] : (void*)&inImg_ui16[0],
+            std::vector<uint8_t> inImg(refData, refData + refBytes);
+            OCIO::PackedImageDesc inImgDesc(inImg.data(),
                                             width, 
                                             height,
                                             numChannels,
@@ -685,9 +737,8 @@ int main(int argc, const char **argv)
         {
             // Process pixel per pixel.
 
-            std::vector<float> inImg_f32 = img_f32_ref;
-
-            OCIO::PackedImageDesc inImgDesc((void*)&inImg_f32[0], 
+            std::vector<uint8_t> inImg(refData, refData + refBytes);
+            OCIO::PackedImageDesc inImgDesc(inImg.data(),
                                             width, 
                                             height,
                                             numChannels);

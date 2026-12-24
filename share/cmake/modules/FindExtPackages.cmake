@@ -275,7 +275,7 @@ if(OCIO_BUILD_APPS)
     endif()
 
     if(OCIO_IMAGE_BACKEND)
-        message(STATUS "Using ${OCIO_IMAGE_BACKEND} to build ociolutimage, ocioconvert and ociodisplay.")
+        message(STATUS "Using ${OCIO_IMAGE_BACKEND} to build ociolutimage, ocioconvert, ociodisplay and ocioperf.")
     endif()
 
 endif()
