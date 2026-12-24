@@ -90,7 +90,7 @@ std::string CreateTemporaryDirectory(const std::string & name)
         throw Exception("Temp path could not be determined.");
     }
     
-    static const std::string directory = pystring::os::path::join(cPath, extended_name);
+    const std::string directory = pystring::os::path::join(cPath, extended_name);
     nError = _mkdir(directory.c_str());
 #else 
     std::string sPath = "/tmp";

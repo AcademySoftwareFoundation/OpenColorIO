@@ -61,7 +61,10 @@ void ResetComputeHashFunction()
     g_hashFunction = Platform::CreateFileContentHash;
 }
 
-std::string GetFastFileHash(const std::string & filename, const Context & context)
+namespace
+{
+// Process-wide cache of file system hashes, keyed by file path.
+std::string GetCachedFileSystemHash(const std::string & filename)
 {
     FileHashResultPtr fileHashResultPtr;
     {
@@ -86,32 +89,33 @@ std::string GetFastFileHash(const std::string & filename, const Context & contex
             // NB: OCIO does not attempt to detect if files have changed and caused the cache to
             // become stale.
             fileHashResultPtr->ready = true;
-
-            std::string h = "";
-            if (context.getConfigIOProxy())
-            {
-                // Case for when ConfigIOProxy is used (callbacks mechanism).
-                h = context.getConfigIOProxy()->getFastLutFileHash(filename.c_str());
-
-                // For absolute paths, if the proxy does not provide a hash, try the file system.
-                if (h.empty() && pystring::os::path::isabs(filename)) 
-                {
-                    h = g_hashFunction(filename);
-                }
-            }
-            else
-            {
-                // Default case
-                h = g_hashFunction(filename);
-            }
-
-            fileHashResultPtr->hash = h;
+            fileHashResultPtr->hash = g_hashFunction(filename);
         }
 
         hash = fileHashResultPtr->hash;
     }
 
     return hash;
+}
+} // namespace
+
+std::string GetFastFileHash(const std::string & filename, const Context & context)
+{
+    ConfigIOProxyRcPtr ciop = context.getConfigIOProxy();
+    if (ciop)
+    {
+        // The result depends on the proxy, so it must not go into the process-wide cache, which
+        // is keyed only by file path. (The same path may exist in several OCIOZ archives.)
+        const std::string hash = ciop->getFastLutFileHash(filename.c_str());
+
+        // For absolute paths, if the proxy does not provide a hash, try the file system.
+        if (!hash.empty() || !pystring::os::path::isabs(filename))
+        {
+            return hash;
+        }
+    }
+
+    return GetCachedFileSystemHash(filename);
 }
 
 bool FileExists(const std::string & filename, const Context & context)

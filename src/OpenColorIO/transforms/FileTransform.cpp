@@ -794,9 +794,12 @@ typedef OCIO_SHARED_PTR<FileCacheResult> FileCacheResultPtr;
 } // namespace
 
 
-// A global file content cache.
-template class GenericCache<std::string, FileCacheResultPtr>;
-GenericCache<std::string, FileCacheResultPtr> g_fileCache;
+// A global file content cache. The key is the file path and, when a ConfigIOProxy is used, the
+// hash provided by the proxy (otherwise empty). The path alone does not identify the content in
+// that case, e.g. several OCIOZ archives may contain the same internal path.
+typedef std::pair<std::string, std::string> FileCacheKey;
+template class GenericCache<FileCacheKey, FileCacheResultPtr>;
+GenericCache<FileCacheKey, FileCacheResultPtr> g_fileCache;
 
 void GetCachedFileAndFormat(FileFormat * & format,
                             CachedFileRcPtr & cachedFile,
@@ -808,6 +811,13 @@ void GetCachedFileAndFormat(FileFormat * & format,
     // the data creation. It was originally done to improve the multi-threaded
     // file lookup.  Refer to PR #309 for details.
 
+    // Compute the key before locking the cache as the proxy is user code.
+    FileCacheKey key(filepath, "");
+    if (config.getConfigIOProxy())
+    {
+        key.second = config.getConfigIOProxy()->getFastLutFileHash(filepath.c_str());
+    }
+
     // Load the file cache ptr from the global map
     FileCacheResultPtr result;
     {
@@ -818,11 +828,11 @@ void GetCachedFileAndFormat(FileFormat * & format,
             // As the entry is a shared pointer instance, having an empty one
             // means that the entry does not exist in the cache. So, it provides
             // a fast existence check.
-            result = g_fileCache[filepath];
+            result = g_fileCache[key];
             if (!result)
             {
                 result = std::make_shared<FileCacheResult>();
-                g_fileCache[filepath] = result;
+                g_fileCache[key] = result;
             }
         }
         else

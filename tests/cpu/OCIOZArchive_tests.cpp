@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright Contributors to the OpenColorIO Project.
 
+#include <cstdio>
+#include <fstream>
+
 #include "OpenColorIO/OpenColorIO.h"
 #include "testutils/UnitTest.h"
 #include "UnitTestUtils.h"
@@ -640,4 +643,126 @@ OCIO_ADD_TEST(OCIOZArchive, extract_config_and_compare_to_original)
             streamToConfigFromExtractedArchive.str()
         );
     }
+}
+namespace
+{
+// Create an OCIOZ archive whose only LUT is "lut.spi1d", mapping [0, 1] to [from, to].
+// A broken LUT is written if isValid is false.
+void CreateLutArchive(const std::string & directory,
+                      const std::string & archivePath,
+                      float from,
+                      float to,
+                      bool isValid)
+{
+    const std::string lutPath    = pystring::os::path::join(directory, "lut.spi1d");
+    const std::string configPath = pystring::os::path::join(directory, "config.ocio");
+
+    {
+        std::ofstream lut(OCIO::Platform::filenameToUTF(lutPath).c_str());
+        if (isValid)
+        {
+            lut << "Version 1\nFrom 0.0 1.0\nLength 2\nComponents 1\n{\n"
+                << from << "\n" << to << "\n}\n";
+        }
+        else
+        {
+            lut << "Not a LUT\n";
+        }
+    }
+
+    {
+        std::ofstream config(OCIO::Platform::filenameToUTF(configPath).c_str());
+        config << "ocio_profile_version: 2\n"
+               << "search_path: .\n"
+               << "roles:\n"
+               << "  default: ref\n"
+               << "file_rules:\n"
+               << "  - !<Rule> {name: Default, colorspace: default}\n"
+               << "displays:\n"
+               << "  display:\n"
+               << "    - !<View> {name: view, colorspace: ref}\n"
+               << "colorspaces:\n"
+               << "  - !<ColorSpace>\n"
+               << "    name: ref\n"
+               << "  - !<ColorSpace>\n"
+               << "    name: input\n"
+               << "    to_scene_reference: !<FileTransform> {src: lut.spi1d}\n";
+    }
+
+    std::ofstream archiveStr(OCIO::Platform::filenameToUTF(archivePath).c_str(),
+                             std::ios_base::out | std::ios_base::binary);
+    OCIO::Config::CreateFromFile(configPath.c_str())->archive(archiveStr);
+}
+
+float ApplyToZero(const std::string & archivePath)
+{
+    OCIO::ConstConfigRcPtr config = OCIO::Config::CreateFromFile(archivePath.c_str());
+    OCIO::ConstCPUProcessorRcPtr cpu
+        = config->getProcessor("input", "ref")->getDefaultCPUProcessor();
+
+    float pixel[3] = { 0.f, 0.f, 0.f };
+    cpu->applyRGB(pixel);
+    return pixel[0];
+}
+} // anon.
+
+OCIO_ADD_TEST(OCIOZArchive, caches_are_isolated_between_archives)
+{
+    // Archives containing different LUTs at the same internal path must not share cache entries.
+
+    DirectoryCreationGuard dGuard("cache_isolation", __LINE__);
+    const std::string & dir = dGuard.m_directoryPath;
+
+    const std::string identity  = pystring::os::path::join(dir, "identity.ocioz");
+    const std::string inverted  = pystring::os::path::join(dir, "inverted.ocioz");
+    const std::string broken = pystring::os::path::join(dir, "broken.ocioz");
+
+    OCIO_CHECK_NO_THROW(CreateLutArchive(dir, identity, 0.f, 1.f, true));
+    OCIO_CHECK_NO_THROW(CreateLutArchive(dir, inverted, 1.f, 0.f, true));
+    OCIO_CHECK_NO_THROW(CreateLutArchive(dir, broken, 0.f, 1.f, false));
+
+    OCIO::ClearAllCaches();
+
+    OCIO_CHECK_EQUAL(ApplyToZero(identity), 0.f);
+    OCIO_CHECK_EQUAL(ApplyToZero(inverted), 1.f);
+    OCIO_CHECK_EQUAL(ApplyToZero(identity), 0.f);
+
+    OCIO::ClearAllCaches();
+
+    OCIO_CHECK_EQUAL(ApplyToZero(inverted), 1.f);
+    OCIO_CHECK_EQUAL(ApplyToZero(identity), 0.f);
+
+    // A cached parse error must not cross archives, in either direction.
+
+    OCIO::ClearAllCaches();
+
+    OCIO_CHECK_THROW_WHAT(ApplyToZero(broken), OCIO::Exception, "could not be loaded");
+    OCIO_CHECK_EQUAL(ApplyToZero(inverted), 1.f);
+    OCIO_CHECK_THROW_WHAT(ApplyToZero(broken), OCIO::Exception, "could not be loaded");
+
+    // The (non-)existence of a file must not cross archives, in either direction.
+
+    const std::string missing = pystring::os::path::join(dir, "missing.ocioz");
+    OCIO_CHECK_EQUAL(std::remove(pystring::os::path::join(dir, "lut.spi1d").c_str()), 0);
+    {
+        const std::string configPath = pystring::os::path::join(dir, "config.ocio");
+        std::ofstream archiveStr(OCIO::Platform::filenameToUTF(missing).c_str(),
+                                 std::ios_base::out | std::ios_base::binary);
+        OCIO_CHECK_NO_THROW(
+            OCIO::Config::CreateFromFile(configPath.c_str())->archive(archiveStr));
+    }
+
+    OCIO::ClearAllCaches();
+
+    OCIO_CHECK_THROW_WHAT(ApplyToZero(missing), OCIO::Exception, "could not be located");
+    OCIO_CHECK_EQUAL(ApplyToZero(inverted), 1.f);
+    OCIO_CHECK_THROW_WHAT(ApplyToZero(missing), OCIO::Exception, "could not be located");
+
+    // Replacing an archive on disk must not reuse the entries of the previous one.
+
+    OCIO_CHECK_EQUAL(ApplyToZero(identity), 0.f);
+    OCIO_CHECK_NO_THROW(CreateLutArchive(dir, identity, 0.5f, 1.f, true));
+    OCIO_CHECK_EQUAL(ApplyToZero(identity), 0.5f);
+
+    OCIO::ClearAllCaches();
 }
