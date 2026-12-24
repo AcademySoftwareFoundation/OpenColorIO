@@ -892,6 +892,12 @@ void ClearFileTransformCaches()
     g_fileCache.clear();
 }
 
+// Limits on file references (e.g. CTF/CLF <Reference> elements) expanded while building a single
+// transform. These protect against files that, without being cyclic, reference each other in
+// a way that expands exponentially. They are far above what real-world files need.
+static constexpr size_t MAX_FILE_REFERENCE_DEPTH = 8;
+static constexpr size_t MAX_FILE_REFERENCE_COUNT = 32;
+
 void BuildFileTransformOps(OpRcPtrVec & ops,
                            const Config& config,
                            const ConstContextRcPtr & context,
@@ -909,6 +915,12 @@ void BuildFileTransformOps(OpRcPtrVec & ops,
     std::string filepath = context->resolveFileLocation(src.c_str());
 
     // Verify the recursion is valid, FileNoOp is added for each file.
+    // The same scan is used to bound the work done on behalf of a single file: the incomplete
+    // FileNoOps are the files currently being built (the reference nesting depth) and the total
+    // number of FileNoOps is the number of file expansions so far. Without these limits, a small
+    // set of files that reference each other (without any cycle) may expand exponentially.
+    size_t activeFiles = 0;
+    size_t totalFiles = 0;
     for (const OpRcPtr & op : ops)
     {
         ConstOpRcPtr const_op(op);
@@ -916,18 +928,44 @@ void BuildFileTransformOps(OpRcPtrVec & ops,
         auto fileData = DynamicPtrCast<const FileNoOpData>(data);
         if (fileData)
         {
-            // Error if file is still being loaded and is the same as the
-            // one about to be loaded.
-            if (!fileData->getComplete() &&
-                Platform::Strcasecmp(fileData->getPath().c_str(), filepath.c_str()) == 0)
-            {
-                std::ostringstream os;
-                os << "Reference to: " << filepath;
-                os << " is creating a recursion.";
+            ++totalFiles;
 
-                throw Exception(os.str().c_str());
+            if (!fileData->getComplete())
+            {
+                ++activeFiles;
+
+                // Error if file is still being loaded and is the same as the
+                // one about to be loaded.
+                if (Platform::Strcasecmp(fileData->getPath().c_str(), filepath.c_str()) == 0)
+                {
+                    std::ostringstream os;
+                    os << "Reference to: " << filepath;
+                    os << " is creating a recursion.";
+
+                    throw Exception(os.str().c_str());
+                }
             }
         }
+    }
+
+    if (activeFiles >= MAX_FILE_REFERENCE_DEPTH)
+    {
+        std::ostringstream os;
+        os << "Reference to: " << filepath;
+        os << " exceeds the maximum nesting depth of " << MAX_FILE_REFERENCE_DEPTH
+           << " file references.";
+
+        throw Exception(os.str().c_str());
+    }
+
+    if (totalFiles >= MAX_FILE_REFERENCE_COUNT)
+    {
+        std::ostringstream os;
+        os << "Reference to: " << filepath;
+        os << " exceeds the maximum of " << MAX_FILE_REFERENCE_COUNT
+           << " file references in a single transform.";
+
+        throw Exception(os.str().c_str());
     }
 
     FileFormat* format = NULL;

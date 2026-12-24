@@ -656,3 +656,145 @@ OCIO_ADD_TEST(FileFormatICC, endian)
     OCIO_CHECK_EQUAL(test[0], 0x66);
 
 }
+
+namespace
+{
+
+void AppendBE32(std::string & data, uint32_t value)
+{
+    data.push_back(static_cast<char>((value >> 24) & 0xFF));
+    data.push_back(static_cast<char>((value >> 16) & 0xFF));
+    data.push_back(static_cast<char>((value >> 8) & 0xFF));
+    data.push_back(static_cast<char>(value & 0xFF));
+}
+
+// Build a minimal in-memory ICC profile with a single 'desc' tag. The tag table entry declares
+// tagSize, while tagData is what is actually stored in the profile.
+std::string BuildProfileWithDescTag(uint32_t tagSize, const std::string & tagData)
+{
+    std::string profile(128, '\0');
+    profile.replace(12, 4, "mntr");
+    profile.replace(16, 4, "RGB ");
+    profile.replace(20, 4, "XYZ ");
+    profile.replace(36, 4, "acsp");
+
+    AppendBE32(profile, 1);                            // Tag count.
+    AppendBE32(profile, icSigProfileDescriptionTag);   // Tag signature.
+    AppendBE32(profile, 128 + 4 + 12);                 // Tag offset.
+    AppendBE32(profile, tagSize);                      // Tag size.
+    profile += tagData;
+
+    std::string sizeBytes;
+    AppendBE32(sizeBytes, static_cast<uint32_t>(profile.size()));
+    profile.replace(0, 4, sizeBytes);
+    return profile;
+}
+
+// A 'desc' (textDescriptionType) tag holding "abc". Only the declared string length varies.
+std::string BuildTextDescTag(uint32_t declaredTextLength)
+{
+    std::string tag;
+    AppendBE32(tag, icSigTextDescriptionType);
+    AppendBE32(tag, 0);                    // Reserved.
+    AppendBE32(tag, declaredTextLength);   // String length including the trailing null.
+    tag += std::string("abc\0", 4);
+    return tag;
+}
+
+// An 'mluc' (multiLocalizedUnicodeType) tag holding the en-US string "abc". Only the record's
+// declared length and offset vary.
+std::string BuildMlucDescTag(uint32_t declaredLength, uint32_t declaredOffset)
+{
+    std::string tag;
+    AppendBE32(tag, icSigMultiLocalizedUnicodeType);
+    AppendBE32(tag, 0);                    // Reserved.
+    AppendBE32(tag, 1);                    // Number of records.
+    AppendBE32(tag, 12);                   // Record size.
+    AppendBE32(tag, 0x656E5553);           // Language 'en', region 'US'.
+    AppendBE32(tag, declaredLength);       // String length in bytes.
+    AppendBE32(tag, declaredOffset);       // String offset from the start of the tag.
+    tag += std::string("\0a\0b\0c", 6);    // UTF-16BE "abc".
+    return tag;
+}
+
+std::string ReadProfileDescription(const std::string & profile)
+{
+    std::istringstream stream(profile, std::ios_base::binary);
+    SampleICC::IccContent icc;
+    OCIO::LocalCachedFileRcPtr file = OCIO::LocalFileFormat::ReadInfo(stream, "test.icc", icc);
+    return file->mProfileDescription;
+}
+
+}  // namespace
+
+OCIO_ADD_TEST(FileFormatICC, description_tag_text)
+{
+    // Valid control.
+    const std::string tag = BuildTextDescTag(4);
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(
+        static_cast<uint32_t>(tag.size()), tag)), "abc");
+}
+
+OCIO_ADD_TEST(FileFormatICC, description_tag_text_oversized_length)
+{
+    // The tag is 16 bytes: a 12 byte header followed by the 4 byte string. A declared string
+    // length of 5 is one byte more than the tag is allowed hold.
+    const std::string validTag = BuildTextDescTag(4);
+    const uint32_t validTagSize = static_cast<uint32_t>(validTag.size());
+
+    // String length larger than the declared tag size: rejected by the text reader.
+    {
+        const std::string tag = BuildTextDescTag(5);
+        OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize, tag)), "");
+    }
+
+    // Tag size extending one byte past the end of the profile: rejected before any reader runs.
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize + 1, validTag)),
+                     "");
+
+    // The valid profile still reads, so the empty results above are caused by the sizes.
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize, validTag)),
+                     "abc");
+}
+
+OCIO_ADD_TEST(FileFormatICC, description_tag_mluc)
+{
+    // Valid control: 6 bytes of UTF-16 at offset 28 (16 byte header + 12 byte record).
+    const std::string tag = BuildMlucDescTag(6, 28);
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(
+        static_cast<uint32_t>(tag.size()), tag)), "abc");
+}
+
+OCIO_ADD_TEST(FileFormatICC, description_tag_mluc_oversized_length)
+{
+    // The tag size is 34 bytes. 
+    const std::string validTag = BuildMlucDescTag(6, 28);
+    const uint32_t validTagSize = static_cast<uint32_t>(validTag.size());
+
+    // String extends past the declared tag size (offset 28 + length 8 = 36 > 34).
+    {
+        const std::string tag = BuildMlucDescTag(8, 28);
+        OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize, tag)), "");
+    }
+
+    // Tag size extending one byte past the end of the profile: rejected before any reader runs.
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize + 1, validTag)),
+                     "");
+
+    // The valid profile still reads, so the empty results above are caused by the sizes.
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(validTagSize, validTag)),
+                     "abc");
+}
+
+OCIO_ADD_TEST(FileFormatICC, description_tag_mluc_empty_string)
+{
+    // A record with a zero length string results in an empty vector in the reader. Accessing
+    // the first element of an empty vector is undefined behavior and aborts in builds with
+    // hardened standard library checks. Configure with -D_GLIBCXX_ASSERTIONS (GCC or Clang
+    // with libstdc++), or use a debug build on MSVC. Reverting the fix should fail the test.
+    const std::string tag = BuildMlucDescTag(0, 28);
+    OCIO_CHECK_NO_THROW(ReadProfileDescription(BuildProfileWithDescTag(
+        static_cast<uint32_t>(tag.size()), tag)));
+    OCIO_CHECK_EQUAL(ReadProfileDescription(BuildProfileWithDescTag(
+        static_cast<uint32_t>(tag.size()), tag)), "");
+}

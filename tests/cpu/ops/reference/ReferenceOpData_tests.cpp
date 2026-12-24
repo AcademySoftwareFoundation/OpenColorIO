@@ -79,7 +79,7 @@ OCIO_ADD_TEST(Reference, load_same_twice_resolve)
 
 OCIO_ADD_TEST(Reference, load_nested_resolve)
 {
-    std::string fileName("reference_nested.ctf");
+    std::string fileName("reference_depth_6.ctf");
     OCIO::ConstProcessorRcPtr processor;
     OCIO_CHECK_NO_THROW(processor = GetTransformFileProcessor(fileName));
     OCIO_REQUIRE_ASSERT(processor);
@@ -214,7 +214,7 @@ OCIO_ADD_TEST(Reference, load_nested_resolve_internal)
 {
     OCIO::ContextRcPtr context = OCIO::Context::Create();
     context->addSearchPath(OCIO::GetTestFilesDir().c_str());
-    std::string fileName("reference_nested.ctf");
+    std::string fileName("reference_depth_6.ctf");
     OCIO::OpRcPtrVec ops;
     OCIO_CHECK_NO_THROW(BuildOpsTest(ops, fileName, context, OCIO::TRANSFORM_DIR_FORWARD));
     OCIO_REQUIRE_EQUAL(ops.size(), 4);
@@ -223,12 +223,12 @@ OCIO_ADD_TEST(Reference, load_nested_resolve_internal)
     OCIO::ConstOpRcPtr op = ops[0];
     OCIO_REQUIRE_ASSERT(op);
     OCIO_REQUIRE_ASSERT(GetFilePath(path, op));
-    OCIO_CHECK_NE(path.find("reference_nested.ctf"), std::string::npos);
+    OCIO_CHECK_NE(path.find("reference_depth_6.ctf"), std::string::npos);
 
     op = ops[1];
     OCIO_REQUIRE_ASSERT(op);
     OCIO_REQUIRE_ASSERT(GetFilePath(path, op));
-    OCIO_CHECK_NE(path.find("reference_nested_2.ctf"), std::string::npos);
+    OCIO_CHECK_NE(path.find("reference_depth_7.ctf"), std::string::npos);
 
     op = ops[2];
     OCIO_REQUIRE_ASSERT(op);
@@ -244,3 +244,32 @@ OCIO_ADD_TEST(Reference, load_nested_resolve_internal)
 // TODO: Once searchPath for Windows is fixed, add test where files are in different directories
 // and several path are being searched.
 
+// The following tests check the limits on the number of file references expanded while building
+// a transform. These protect against small sets of files that are not cyclic but still expand
+// exponentially in number.
+
+OCIO_ADD_TEST(Reference, load_max_depth)
+{
+    // reference_depth_1.ctf -> ... -> reference_depth_7.ctf -> matrix file: 8 nested files.
+    std::string fileName("reference_depth_1.ctf");
+    OCIO::ConstProcessorRcPtr processor;
+    OCIO_CHECK_NO_THROW(processor = GetTransformFileProcessor(fileName));
+    OCIO_REQUIRE_ASSERT(processor);
+}
+
+OCIO_ADD_TEST(Reference, load_too_deep_failing)
+{
+    // reference_depth_0.ctf -> ... -> reference_depth_7.ctf -> matrix file: 9 nested files.
+    std::string fileName("reference_depth_0.ctf");
+    OCIO_CHECK_THROW_WHAT(GetTransformFileProcessor(fileName), OCIO::Exception,
+                          "maximum nesting depth");
+}
+
+OCIO_ADD_TEST(Reference, load_too_many_references_failing)
+{
+    // Only 2 levels deep, but each file references the next one 6 times, which would
+    // expand to 1 + 6 + 36 = 43 files.
+    std::string fileName("reference_wide_0.ctf");
+    OCIO_CHECK_THROW_WHAT(GetTransformFileProcessor(fileName), OCIO::Exception,
+                          "file references in a single transform");
+}
