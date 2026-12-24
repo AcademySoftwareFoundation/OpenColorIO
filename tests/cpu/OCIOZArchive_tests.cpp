@@ -766,3 +766,33 @@ OCIO_ADD_TEST(OCIOZArchive, caches_are_isolated_between_archives)
 
     OCIO::ClearAllCaches();
 }
+
+OCIO_ADD_TEST(OCIOZArchive, crc_mismatch)
+{
+    // A LUT that does not match the CRC declared in the archive must be rejected.
+
+    DirectoryCreationGuard dGuard("crc_mismatch", __LINE__);
+    const std::string & dir = dGuard.m_directoryPath;
+    const std::string archivePath = pystring::os::path::join(dir, "corrupted.ocioz");
+
+    OCIO_CHECK_NO_THROW(CreateLutArchive(dir, archivePath, 0.f, 1.f, true));
+
+    {
+        std::fstream archive(OCIO::Platform::filenameToUTF(archivePath).c_str(),
+                             std::ios_base::in | std::ios_base::out | std::ios_base::binary);
+        std::ostringstream content;
+        content << archive.rdbuf();
+
+        // In the central directory (at the end of the archive), the CRC is 30 bytes before the
+        // file name.
+        const size_t namePos = content.str().rfind("lut.spi1d");
+        OCIO_REQUIRE_ASSERT(namePos != std::string::npos && namePos >= 30);
+        const size_t crcPos = namePos - 30;
+        archive.seekp(crcPos);
+        archive.put(static_cast<char>(content.str()[crcPos] ^ 0xFF));
+    }
+
+    OCIO::ClearAllCaches();
+    OCIO_CHECK_THROW_WHAT(ApplyToZero(archivePath), OCIO::Exception, "is corrupted");
+    OCIO::ClearAllCaches();
+}
