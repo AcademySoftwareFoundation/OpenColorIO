@@ -4325,10 +4325,13 @@ public:
     /**
      * \brief Provide the contents of a LUT file as a buffer of uint8_t data.
      * 
-     * \param filepath Fully resolved path to the "file."
+     * \param filepath Path to the "file," after resolving context variables and search paths.
      * 
-     * The file path is based on the Config's current working directory and is the same absolute
-     * path that would have been provided to the file system.
+     * The file path is based on the Config's working directory and search paths. If the working
+     * directory is set, this is the same absolute path that would have been provided to the file
+     * system. If it is empty, as is the case for a Config created from an OCIOZ archive or
+     * CreateFromConfigIOProxy, the path is relative to the root of the Config (unless the search
+     * path or FileTransform src is absolute).
      * 
      * \return Vector of uint8 with the content of the LUT.
      */
@@ -4344,17 +4347,29 @@ public:
     /**
      * \brief Provide a fast unique ID for a LUT file.
      * 
-     * This is intended to supply the string that will be used in OCIO's FileCacheMap.
+     * This is used, along with the file path, as the key for OCIO's FileTransform cache. It is
+     * also used to check if the file exists and to calculate the Config's cacheID.
+     * 
      * This should be highly performant and typically should not require extensive
      * computation such as calculating the md5 hash of the file, unless it is pre-computed.
+     * 
+     * OCIO's file cache is process-wide, so the string must be unique to the file contents across
+     * all proxy instances. For instance, two proxies providing different contents for the same
+     * path must return different strings (the path alone is not a suitable value).
      * 
      * If the "file" does not exist, in other words, if the proxy is unable to supply the requested
      * file contents, the function must return an empty string.
      * 
-     * \param filepath Fully resolve the path to the "file."
+     * \param filepath Path to the "file," after resolving context variables and search paths.
      * 
-     * The file path is based on the Config's current working directory and is the same absolute
-     * path that would have been provided to the file system.
+     * The file path is based on the Config's working directory and search paths. If the working
+     * directory is set, this is the same absolute path that would have been provided to the file
+     * system. If it is empty, as is the case for a Config created from an OCIOZ archive or
+     * CreateFromConfigIOProxy, the path is relative to the root of the Config (unless the search
+     * path or FileTransform src is absolute).
+     * 
+     * The path may not be normalized (e.g., it may contain "./"), so implementations should
+     * normalize it before doing a look-up.
      *
      * \return The file hash string.
      */

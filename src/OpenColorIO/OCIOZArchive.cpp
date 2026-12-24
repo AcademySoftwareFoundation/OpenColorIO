@@ -398,7 +398,11 @@ std::vector<uint8_t> readEntryBuffer(void * reader)
         throw Exception("OCIOZ archive entry size is invalid or exceeds maximum allowed size.");
     }
     std::vector<uint8_t> buffer(buf_size);
-    mz_zip_reader_entry_save_buffer(reader, &buffer[0], buf_size);
+    // This fails if, for example, the contents do not match the CRC declared in the archive.
+    if (mz_zip_reader_entry_save_buffer(reader, &buffer[0], buf_size) != MZ_OK)
+    {
+        throw Exception("OCIOZ archive entry could not be read or is corrupted.");
+    }
     return buffer;
 }
 

@@ -172,3 +172,43 @@ OCIO_ADD_TEST(Context, string_vars)
     OCIO_CHECK_EQUAL(std::string("var3"), ctx1->getStringVarNameByIndex(2));
     OCIO_CHECK_EQUAL(std::string("val3"), ctx1->getStringVarByIndex(2));
 }
+
+OCIO_ADD_TEST(Context, set_config_io_proxy)
+{
+    // Changing the proxy must invalidate the resolved file paths.
+
+    // Provides a single file.
+    class CIOPTest : public OCIO::ConfigIOProxy
+    {
+    public:
+        explicit CIOPTest(const std::string & path) : m_path(path) {}
+
+        std::string getConfigData() const override { return ""; }
+        std::vector<uint8_t> getLutData(const char *) const override { return {}; }
+        std::string getFastLutFileHash(const char * filepath) const override
+        {
+            // Returning empty means the file was not found.
+            return pystring::os::path::normpath(filepath) == m_path ? "hash" : "";
+        }
+
+    private:
+        std::string m_path;
+    };
+
+    const std::string path1 = pystring::os::path::normpath("dir1/lut.spi1d");
+    const std::string path2 = pystring::os::path::normpath("dir2/lut.spi1d");
+
+    OCIO::ContextRcPtr context = OCIO::Context::Create();
+    context->setSearchPath("dir1:dir2");
+
+    context->setConfigIOProxy(std::make_shared<CIOPTest>(path1));
+    // Tries looking in dir1, it's found, and that path is returned.
+    // The dir1 hit is added to the cache.
+    OCIO_CHECK_EQUAL(std::string(context->resolveFileLocation("lut.spi1d")), path1);
+
+    context->setConfigIOProxy(std::make_shared<CIOPTest>(path2));
+    // This resolve must not find a dir1 file in the cache, since it means nothing to
+    // this proxy. This will fail unless the cache is cleared when the new proxy is set 
+    // on the context.
+    OCIO_CHECK_EQUAL(std::string(context->resolveFileLocation("lut.spi1d")), path2);
+}

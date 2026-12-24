@@ -517,7 +517,12 @@ const char * Context::resolveFileLocation(const char * filename, ContextRcPtr & 
 
 void Context::setConfigIOProxy(ConfigIOProxyRcPtr ciop)
 {
+    AutoMutex lock(getImpl()->m_resultsCacheMutex);
+
     getImpl()->m_configIOProxy = ciop;
+
+    // The proxy determines which files exist, so the resolved paths may no longer be valid.
+    getImpl()->clearCaches();
 }
 
 ConfigIOProxyRcPtr Context::getConfigIOProxy() const
