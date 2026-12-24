@@ -124,6 +124,35 @@ void LoadEnvironment(EnvMap & map, bool update)
     }
 }
 
+// Replace all occurrences of search in str, and set changed to true if there were any. Return
+// false, leaving str unmodified, if the replacement would make str grow beyond the maximum length.
+//
+static bool ReplaceWithLimit(std::string & str, const std::string & search,
+                             const std::string & replace, bool & changed)
+{
+    // Far longer than any practical color space name or file path.
+    static constexpr size_t MAX_LENGTH = 65536;
+
+    changed = false;
+
+    if (replace.size() > search.size())
+    {
+        // Calculate the new length first, to avoid allocating an excessively long string.
+        const size_t growth = replace.size() - search.size();
+        size_t newLength = str.size();
+        size_t pos = 0;
+        while ((pos = str.find(search, pos)) != std::string::npos)
+        {
+            newLength += growth;
+            if (newLength > MAX_LENGTH) return false;
+            pos += search.size();
+        }
+    }
+
+    changed = StringUtils::ReplaceInPlace(str, search, replace);
+    return true;
+}
+
 static std::string ResolveContextVariablesImpl(const std::string & str, const EnvMap & map,
                                                UsedEnvs & used, int depth)
 {
@@ -149,19 +178,22 @@ static std::string ResolveContextVariablesImpl(const std::string & str, const En
 
     for (const auto & entry : map)
     {
-        if (StringUtils::ReplaceInPlace(newstr, ("${"+ entry.first + "}"), entry.second))
-        {
-            used[entry.first] = entry.second;
-        }
+        const std::string tokens[] = { "${" + entry.first + "}",
+                                       "$" + entry.first,
+                                       "%" + entry.first + "%" };
 
-        if (StringUtils::ReplaceInPlace(newstr, ("$" + entry.first),       entry.second))
+        for (const auto & token : tokens)
         {
-            used[entry.first] = entry.second;
-        }
+            // The depth check alone is not enough since a self-referencing variable may grow
+            // exponentially (e.g. A expands to $A$A). As with the depth check, stop expanding
+            // rather than throw, since Context::resolveStringVar() is noexcept.
+            bool changed = false;
+            if (!ReplaceWithLimit(newstr, token, entry.second, changed)) return str;
 
-        if (StringUtils::ReplaceInPlace(newstr, ("%" + entry.first + "%"), entry.second))
-        {
-            used[entry.first] = entry.second;
+            if (changed)
+            {
+                used[entry.first] = entry.second;
+            }
         }
     }
 

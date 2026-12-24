@@ -1,4 +1,4 @@
-// SPDX-License-Identifer: BSD-3-Clause
+// SPDX-License-Identifier: BSD-3-Clause
 // Copyright Contributors to the OpenColorIO Project.
 
 
@@ -11514,3 +11514,159 @@ OCIO_ADD_TEST(Config, cyclic_display_view_transform)
                           "Cycle detected");
 }
 
+namespace
+{
+
+// Build a config where the color space "cs" uses the supplied YAML as its transform. The optional
+// definitions are placed under an unknown key, which is a way to declare anchors for later use.
+std::string BuildAliasConfig(const std::string & transform, const std::string & definitions = "")
+{
+    std::string str = "ocio_profile_version: 2\n";
+    if (!definitions.empty())
+    {
+        str += "definitions:\n" + definitions;
+    }
+    str += "roles:\n"
+           "  default: ref\n"
+           "displays:\n"
+           "  D1:\n"
+           "    - !<View> {name: V1, colorspace: ref}\n"
+           "colorspaces:\n"
+           "  - !<ColorSpace>\n"
+           "    name: ref\n"
+           "  - !<ColorSpace>\n"
+           "    name: cs\n"
+           "    from_scene_reference: " + transform + "\n";
+    return str;
+}
+
+OCIO::ConstConfigRcPtr LoadConfigFromString(const std::string & str)
+{
+    std::istringstream is;
+    is.str(str);
+
+    // Mute the expected warning about the unknown key used to declare the anchors, but still
+    // print any others.
+    OCIO::LogGuard logGuard(OCIO::LOGGING_LEVEL_WARNING);
+    OCIO::ConstConfigRcPtr config = OCIO::Config::CreateFromStream(is);
+    logGuard.findAndRemove("[OpenColorIO Warning]: Unknown key in profile: 'definitions'.");
+    logGuard.print();
+    return config;
+}
+
+// Declare groups g0 to gN, where each group contains the previous one numAliases times.
+std::string BuildGroupChain(int length, int numAliases)
+{
+    std::ostringstream os;
+    os << "  - &g0 !<GroupTransform> {children: [!<MatrixTransform> {offset: [1, 0, 0, 0]}]}\n";
+    for (int i = 1; i <= length; ++i)
+    {
+        os << "  - &g" << i << " !<GroupTransform> {children: [";
+        for (int j = 0; j < numAliases; ++j)
+        {
+            os << (j ? ", " : "") << "*g" << (i - 1);
+        }
+        os << "]}\n";
+    }
+    return os.str();
+}
+
+} // anon.
+
+OCIO_ADD_TEST(Config, cyclic_yaml_alias_group_transform)
+{
+    // Regression test for a stack overflow while loading a config, triggered by a GroupTransform
+    // that uses a YAML alias to contain itself.
+
+    const std::string cyclicTransforms[] =
+    {
+        // Direct.
+        "&a !<GroupTransform> {children: [*a]}",
+        // Direct, with fan-out.
+        "&a !<GroupTransform> {children: [*a, *a]}",
+        // Via another group.
+        "&a !<GroupTransform> {children: [!<GroupTransform> {children: [*a]}]}",
+        // Via the sequence of children.
+        "!<GroupTransform> {children: &s [!<GroupTransform> {children: *s}]}"
+    };
+
+    for (const auto & transform : cyclicTransforms)
+    {
+        OCIO_CHECK_THROW_WHAT(LoadConfigFromString(BuildAliasConfig(transform)),
+                              OCIO::Exception,
+                              "nested too deeply");
+    }
+
+    // Check the other types of objects that own a transform.
+
+    const std::string cyclicSections[] =
+    {
+        "looks:\n"
+        "  - !<Look> {name: l, process_space: ref, "
+        "transform: &a !<GroupTransform> {children: [*a]}}\n",
+
+        "view_transforms:\n"
+        "  - !<ViewTransform> {name: v, "
+        "from_scene_reference: &a !<GroupTransform> {children: [*a]}}\n",
+
+        "named_transforms:\n"
+        "  - !<NamedTransform> {name: n, "
+        "transform: &a !<GroupTransform> {children: [*a]}}\n"
+    };
+
+    for (const auto & section : cyclicSections)
+    {
+        OCIO_CHECK_THROW_WHAT(
+            LoadConfigFromString(BuildAliasConfig("!<MatrixTransform> {}") + section),
+            OCIO::Exception,
+            "nested too deeply");
+    }
+
+    // Check that a failed load does not affect the next one, and that valid aliases still work.
+
+    OCIO::ConstConfigRcPtr config;
+    OCIO_CHECK_NO_THROW(config = LoadConfigFromString(BuildAliasConfig("*g1",
+                                                                      BuildGroupChain(1, 2))));
+    OCIO_REQUIRE_ASSERT(config);
+    OCIO_CHECK_NO_THROW(config->validate());
+    OCIO_CHECK_NO_THROW(config->getProcessor("ref", "cs"));
+}
+
+OCIO_ADD_TEST(Config, yaml_alias_transform_depth)
+{
+    // A long chain of aliases is not a cycle, and is not deeply nested in the file itself, but it
+    // may also overflow the stack.
+
+    // The chain has length + 1 groups, plus the matrix, so this is the deepest nesting allowed.
+    OCIO_CHECK_NO_THROW(LoadConfigFromString(BuildAliasConfig("*g31", BuildGroupChain(31, 1))));
+
+    // Test building a processor from the config. In this case the depth must be one less since
+    // otherwise it would exceed a separate depth limit present in CollectContextVariables and
+    // BuildOps because getProcessor adds a level when it creates a ColorSpaceTransform.
+    OCIO::ConstConfigRcPtr config;
+    OCIO_CHECK_NO_THROW(config = LoadConfigFromString(BuildAliasConfig("*g30",
+                                                                      BuildGroupChain(30, 1))));
+    OCIO_REQUIRE_ASSERT(config);
+    OCIO_CHECK_NO_THROW(config->getProcessor("ref", "cs"));
+
+    // Test that anything deeper throws.
+    OCIO_CHECK_THROW_WHAT(LoadConfigFromString(BuildAliasConfig("*g32", BuildGroupChain(32, 1))),
+                          OCIO::Exception,
+                          "nested too deeply");
+}
+
+OCIO_ADD_TEST(Config, yaml_alias_transform_count)
+{
+    // Each level doubles the number of transforms, so a small file that respects the depth limit
+    // could otherwise exhaust the memory.
+    OCIO_CHECK_THROW_WHAT(LoadConfigFromString(BuildAliasConfig("*g30", BuildGroupChain(30, 2))),
+                          OCIO::Exception,
+                          "contains more than 20000 transforms");
+
+    // The count restarts for each config. (Each of these has 3 * 2^11 - 1 = 6143 transforms.)
+    const std::string str = BuildAliasConfig("*g11", BuildGroupChain(11, 2));
+    for (int i = 0; i < 3; ++i)
+    {
+        OCIO_CHECK_NO_THROW(LoadConfigFromString(str));
+    }
+}
