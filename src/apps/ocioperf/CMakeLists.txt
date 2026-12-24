@@ -12,6 +12,14 @@ set_target_properties(ocioperf PROPERTIES
     LINK_OPTIONS "${PLATFORM_LINK_OPTIONS}"
 )
 
+if(TARGET OpenColorIO::ImageIOBackend)
+    target_compile_definitions(ocioperf PRIVATE OCIO_IMAGEIO_ENABLED)
+    if(USE_MSVC)
+        target_compile_options(ocioperf PRIVATE /wd4267 /wd4244)
+    endif()
+    target_link_libraries(ocioperf PRIVATE imageioapphelpers)
+endif()
+
 target_link_libraries(ocioperf
     PRIVATE
         apputils
