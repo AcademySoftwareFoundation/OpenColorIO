@@ -34,6 +34,28 @@ namespace
 {
 typedef YAML::const_iterator Iterator;
 
+// Limits on the transforms loaded from a config. YAML aliases allow a GroupTransform to contain
+// itself, or a small file to expand into a huge number of transforms, so both the nesting depth
+// and the total number of transforms need to be bounded.
+
+// This matches the nesting depth allowed by BuildOps() and CollectContextVariables(), so configs
+// that exceed it could not be used to build a processor anyway.
+constexpr int MAX_TRANSFORM_DEPTH = 33;
+// Allowed transforms in a config. Every use of an alias counts as another transform.
+constexpr int MAX_TRANSFORM_COUNT = 20000;
+
+thread_local int g_transformDepth = 0;
+thread_local int g_transformCount = 0;
+
+// Increment the transform nesting depth for the lifetime of the object.
+struct TransformDepthGuard
+{
+    TransformDepthGuard() { ++g_transformDepth; }
+    ~TransformDepthGuard() { --g_transformDepth; }
+    TransformDepthGuard(const TransformDepthGuard &) = delete;
+    TransformDepthGuard & operator=(const TransformDepthGuard &) = delete;
+};
+
 std::string SanitizeNewlines(const std::string &input)
 {
     if (input.empty()) 
@@ -3208,6 +3230,22 @@ inline void save(YAML::Emitter& out, ConstRangeTransformRcPtr t)
 
 void load(const YAML::Node& node, TransformRcPtr& t)
 {
+    // A GroupTransform calls this function for each of its children. Guard against infinite
+    // recursion (e.g. "&a !<GroupTransform> {children: [*a]}"), and against aliases that expand
+    // exponentially without exceeding the depth limit.
+    TransformDepthGuard guard;
+    if (g_transformDepth > MAX_TRANSFORM_DEPTH)
+    {
+        throwError(node, "Transforms are nested too deeply, there may be a YAML alias that "
+                         "refers to itself.");
+    }
+    if (++g_transformCount > MAX_TRANSFORM_COUNT)
+    {
+        std::ostringstream os;
+        os << "The config contains more than " << MAX_TRANSFORM_COUNT << " transforms.";
+        throwError(node, os.str());
+    }
+
     if(node.Type() != YAML::NodeType::Map)
     {
         std::ostringstream os;
@@ -5465,6 +5503,9 @@ inline void save(YAML::Emitter & out, const Config & config)
 
 void OCIOYaml::Read(std::istream & istream, ConfigRcPtr & config, const char * filename)
 {
+    // The limit on the number of transforms applies to each config separately.
+    g_transformCount = 0;
+
     try
     {
         YAML::Node node = YAML::Load(istream);

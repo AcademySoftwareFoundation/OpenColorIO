@@ -137,3 +137,55 @@ OCIO_ADD_TEST(ContextVariableUtils, env_expand)
     }
 }
 
+
+OCIO_ADD_TEST(ContextVariableUtils, self_referencing_variables)
+{
+    static constexpr size_t MAX_LENGTH = 65536;
+
+    {
+        // The length doubles at each iteration, so the expansion must stop at the maximum length.
+        OCIO::EnvMap env_map;
+        env_map["A"] = "$A$A";
+        OCIO::UsedEnvs usedEnvs;
+        const std::string result = OCIO::ResolveContextVariables("$A", env_map, usedEnvs);
+        OCIO_CHECK_EQUAL(result.size(), MAX_LENGTH);
+        OCIO_CHECK_EQUAL(1, usedEnvs.size());
+
+        // Check the public API, which is noexcept.
+        OCIO::ContextRcPtr context = OCIO::Context::Create();
+        context->setStringVar("A", "%A%${A}");
+        std::string resolved;
+        OCIO_CHECK_NO_THROW(resolved = context->resolveStringVar("$A"));
+        OCIO_CHECK_ASSERT(resolved.size() <= MAX_LENGTH);
+    }
+
+    {
+        // A cycle that does not grow is stopped by the depth limit.
+        OCIO::EnvMap env_map;
+        env_map["A"] = "$B";
+        env_map["B"] = "$A";
+        OCIO::UsedEnvs usedEnvs;
+        const std::string result = OCIO::ResolveContextVariables("$A", env_map, usedEnvs);
+        OCIO_CHECK_EQUAL(result.size(), 2);
+    }
+
+    {
+        OCIO::EnvMap env_map;
+        env_map["LONG"] = std::string(MAX_LENGTH, 'x');
+        env_map["S"] = "y";
+        OCIO::UsedEnvs usedEnvs;
+
+        // A replacement exactly within the limit succeeds.
+        OCIO_CHECK_EQUAL(OCIO::ResolveContextVariables("$LONG", env_map, usedEnvs),
+                         env_map["LONG"]);
+
+        // One character over the limit, no replacement is done, the original is returned.
+        OCIO_CHECK_EQUAL(OCIO::ResolveContextVariables("$LONG+", env_map, usedEnvs),
+                         "$LONG+");
+
+        // For a string already over the limit, it succeeds if the replacement shortens it ($S -> y).
+        const std::string longStr(2 * MAX_LENGTH, 'z');
+        OCIO_CHECK_EQUAL(OCIO::ResolveContextVariables(longStr + "$S", env_map, usedEnvs),
+                         longStr + "y");
+    }
+}
