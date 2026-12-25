@@ -196,6 +196,7 @@ private:
 
 #if OCIO_USE_SSE2
 
+#if !OCIO_USE_SSE2NEON
 //----------------------------------------------------------------------------
 // RGB channel ordering.
 // Pixels ordered in such a way that the blue coordinate changes fastest,
@@ -262,6 +263,7 @@ inline void LookupNearest4(float* optLut,
     res[2] = _mm_load_ps(optLut + offsetInt[2]);
     res[3] = _mm_load_ps(optLut + offsetInt[3]);
 }
+#endif // !OCIO_USE_SSE2NEON
 
 #else
 
@@ -641,7 +643,13 @@ void Lut3DRenderer::apply(const void * inImg, void * outImg, long numPixels) con
 
     __m128 step = _mm_set1_ps(m_step);
     __m128 maxIdx = _mm_set1_ps((float)(m_dim - 1));
+#if OCIO_USE_SSE2NEON
+    const size_t dim_sz = static_cast<size_t>(m_dim);
+    const uint32_t maxIdxU = (m_dim > 1) ? static_cast<uint32_t>(m_dim - 1) : 0u;
+    const float * const optLut = m_optLut;
+#else
     __m128i dim = _mm_set1_epi32(m_dim);
+#endif
 
     __m128 v[8];
 
@@ -649,13 +657,43 @@ void Lut3DRenderer::apply(const void * inImg, void * outImg, long numPixels) con
     {
         float newAlpha = (float)in[3];
 
-        __m128 data = _mm_set_ps(in[3], in[2], in[1], in[0]);
+        __m128 data = _mm_loadu_ps(in);
 
         __m128 idx = _mm_mul_ps(data, step);
 
         idx = _mm_max_ps(idx, EZERO);  // NaNs become 0
         idx = _mm_min_ps(idx, maxIdx);
 
+#if OCIO_USE_SSE2NEON
+        float32x4_t idx_f = vreinterpretq_f32_m128(idx);
+        float32x4_t lowIdx_f = vrndmq_f32(idx_f);
+        uint32x4_t lowIdx_u = vcvtq_u32_f32(lowIdx_f);
+        __m128 delta = vreinterpretq_m128_f32(vsubq_f32(idx_f, lowIdx_f));
+
+        const uint32_t l0 = vgetq_lane_u32(lowIdx_u, 0);
+        const uint32_t l1 = vgetq_lane_u32(lowIdx_u, 1);
+        const uint32_t l2 = vgetq_lane_u32(lowIdx_u, 2);
+        const uint32_t h0 = (l0 < maxIdxU) ? (l0 + 1u) : l0;
+        const uint32_t h1 = (l1 < maxIdxU) ? (l1 + 1u) : l1;
+        const uint32_t h2 = (l2 < maxIdxU) ? (l2 + 1u) : l2;
+
+        const size_t r0 = static_cast<size_t>(l0) * dim_sz;
+        const size_t r1 = static_cast<size_t>(h0) * dim_sz;
+        const size_t rg00 = (r0 + static_cast<size_t>(l1)) * dim_sz;
+        const size_t rg01 = (r0 + static_cast<size_t>(h1)) * dim_sz;
+        const size_t rg10 = (r1 + static_cast<size_t>(l1)) * dim_sz;
+        const size_t rg11 = (r1 + static_cast<size_t>(h1)) * dim_sz;
+
+        // Each voxel is 4 floats (16 bytes), folding lsl #4 directly into ldr q.
+        v[0] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg00 + l2) * 4));
+        v[1] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg00 + h2) * 4));
+        v[2] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg01 + l2) * 4));
+        v[3] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg01 + h2) * 4));
+        v[4] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg10 + l2) * 4));
+        v[5] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg10 + h2) * 4));
+        v[6] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg11 + l2) * 4));
+        v[7] = vreinterpretq_m128_f32(vld1q_f32(optLut + (rg11 + h2) * 4));
+#else
         // lowIdxInt32 = floor(idx), with lowIdx in [0, maxIdx]
         __m128i lowIdxInt32 = _mm_cvttps_epi32(idx);
         __m128 lowIdx = _mm_cvtepi32_ps(lowIdxInt32);
@@ -696,6 +734,7 @@ void Lut3DRenderer::apply(const void * inImg, void * outImg, long numPixels) con
         // Lookup 8 corners of cube
         LookupNearest4(m_optLut, idxR_L0, idxG, idxB, dim, v);
         LookupNearest4(m_optLut, idxR_H0, idxG, idxB, dim, v + 4);
+#endif
 
         // Perform the trilinear interpolation
         __m128 wr = _mm_shuffle_ps(delta, delta, _MM_SHUFFLE(0, 0, 0, 0));

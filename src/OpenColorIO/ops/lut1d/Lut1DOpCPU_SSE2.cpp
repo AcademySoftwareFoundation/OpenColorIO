@@ -14,6 +14,7 @@ namespace OCIO_NAMESPACE
 
 namespace {
 
+#if !OCIO_USE_SSE2NEON
 #define i32gather_ps_sse2(src, dst, idx, indices, buffer)  \
     _mm_store_si128((__m128i *)indices, idx); \
     buffer[0] = (src)[indices[0]];               \
@@ -24,14 +25,9 @@ namespace {
 
 static inline __m128 fmadd_ps_sse2(__m128 a, __m128 b, __m128 c)
 {
-#if OCIO_USE_SSE2NEON
-    return vreinterpretq_m128_f32(
-        vfmaq_f32(vreinterpretq_f32_m128(c), vreinterpretq_f32_m128(a), vreinterpretq_f32_m128(b))
-    );
-#else
     return  _mm_add_ps(_mm_mul_ps(a, b), c);
-#endif
 }
+#endif
 
 static inline __m128 floor_ps_sse2(__m128 v)
 {
@@ -44,7 +40,40 @@ static inline __m128 floor_ps_sse2(__m128 v)
 }
 
 
-static inline __m128 apply_lut_sse2(const float *lut, __m128 v, const __m128& scale, const __m128& lut_max)
+#if OCIO_USE_SSE2NEON
+static inline __m128 apply_lut_sse2(const float *lut, __m128 v, const __m128& scale, const __m128& lut_max, uint32_t max_idx)
+{
+    __m128 zero = _mm_setzero_ps();
+    __m128 scaled = _mm_mul_ps(v, scale);
+
+    // clamp, max first, NAN set to zero
+    __m128 x      = _mm_min_ps(_mm_max_ps(scaled, zero), lut_max);
+    __m128 prev_f = floor_ps_sse2(x);
+    __m128 d      = _mm_sub_ps(x, prev_f);
+
+    uint32x4_t prev_i = vcvtq_u32_f32(vreinterpretq_f32_m128(prev_f));
+    uint32_t i0 = vgetq_lane_u32(prev_i, 0);
+    uint32_t i1 = vgetq_lane_u32(prev_i, 1);
+    uint32_t i2 = vgetq_lane_u32(prev_i, 2);
+    uint32_t i3 = vgetq_lane_u32(prev_i, 3);
+
+    uint32_t n0 = (i0 < max_idx) ? (i0 + 1u) : i0;
+    uint32_t n1 = (i1 < max_idx) ? (i1 + 1u) : i1;
+    uint32_t n2 = (i2 < max_idx) ? (i2 + 1u) : i2;
+    uint32_t n3 = (i3 < max_idx) ? (i3 + 1u) : i3;
+
+    float32x4_t p = vcombine_f32(
+        vset_lane_f32(lut[i1], vdup_n_f32(lut[i0]), 1),
+        vset_lane_f32(lut[i3], vdup_n_f32(lut[i2]), 1));
+    float32x4_t n = vcombine_f32(
+        vset_lane_f32(lut[n1], vdup_n_f32(lut[n0]), 1),
+        vset_lane_f32(lut[n3], vdup_n_f32(lut[n2]), 1));
+
+    // lerp: a + (b - a) * t;
+    return vreinterpretq_m128_f32(vfmaq_f32(p, vsubq_f32(n, p), vreinterpretq_f32_m128(d)));
+}
+#else
+static inline __m128 apply_lut_sse2(const float *lut, __m128 v, const __m128& scale, const __m128& lut_max, uint32_t /*max_idx*/)
 {
     SSE2_ALIGN(uint32_t indices_p[4]);
     SSE2_ALIGN(uint32_t indices_n[4]);
@@ -74,6 +103,7 @@ static inline __m128 apply_lut_sse2(const float *lut, __m128 v, const __m128& sc
 
     return v;
 }
+#endif
 
 template <BitDepth inBD, BitDepth outBD>
 static inline void linear1D(const float *lutR, const float *lutG,const float *lutB, int dim, const void *inImg, void *outImg, long numPixels)
@@ -89,6 +119,7 @@ static inline void linear1D(const float *lutR, const float *lutG,const float *lu
     float rgb_scale = 1.0f / (float)BitDepthInfo<inBD>::maxValue  * ((float)dim -1);
     const __m128 lut_scale = _mm_set1_ps(rgb_scale);
     const __m128 lut_max   = _mm_set1_ps((float)dim -1);
+    const uint32_t max_idx = (dim > 1) ? static_cast<uint32_t>(dim - 1) : 0u;
 
     if (inBD != outBD)
         alpha_scale = _mm_set1_ps((float)BitDepthInfo<outBD>::maxValue / (float)BitDepthInfo<inBD>::maxValue);
@@ -99,9 +130,9 @@ static inline void linear1D(const float *lutR, const float *lutG,const float *lu
     for (int i = 0; i < pixel_count; i += 4 ) {
         SSE2RGBAPack<inBD>::Load(src, r, g, b, a);
 
-        r = apply_lut_sse2(lutR, r, lut_scale, lut_max);
-        g = apply_lut_sse2(lutG, g, lut_scale, lut_max);
-        b = apply_lut_sse2(lutB, b, lut_scale, lut_max);
+        r = apply_lut_sse2(lutR, r, lut_scale, lut_max, max_idx);
+        g = apply_lut_sse2(lutG, g, lut_scale, lut_max, max_idx);
+        b = apply_lut_sse2(lutB, b, lut_scale, lut_max, max_idx);
 
         if (inBD != outBD)
             a = _mm_mul_ps(a, alpha_scale);
@@ -129,9 +160,9 @@ static inline void linear1D(const float *lutR, const float *lutG,const float *lu
 
         SSE2RGBAPack<inBD>::Load(in_buf, r, g, b, a);
 
-        r = apply_lut_sse2(lutR, r, lut_scale, lut_max);
-        g = apply_lut_sse2(lutG, g, lut_scale, lut_max);
-        b = apply_lut_sse2(lutB, b, lut_scale, lut_max);
+        r = apply_lut_sse2(lutR, r, lut_scale, lut_max, max_idx);
+        g = apply_lut_sse2(lutG, g, lut_scale, lut_max, max_idx);
+        b = apply_lut_sse2(lutB, b, lut_scale, lut_max, max_idx);
 
         if (inBD != outBD)
             a = _mm_mul_ps(a, alpha_scale);
