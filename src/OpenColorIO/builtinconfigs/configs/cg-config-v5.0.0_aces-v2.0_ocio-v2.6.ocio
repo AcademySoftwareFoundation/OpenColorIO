@@ -5,9 +5,9 @@ environment:
 search_path: ""
 strictparsing: true
 luma: [0.2126, 0.7152, 0.0722]
-name: cg-config-v5.0.0_aces-v2.1_ocio-v2.6
+name: cg-config-v5.0.0_aces-v2.0_ocio-v2.6
 description: |
-  Academy Color Encoding System - CG Config [COLORSPACES v5.0.0] [ACES v2.1] [OCIO v2.6]
+  Academy Color Encoding System - CG Config [COLORSPACES v5.0.0] [ACES v2.0] [OCIO v2.6]
   --------------------------------------------------------------------------------------
 
   This minimalistic "OpenColorIO" config is geared toward computer graphics artists requiring a lean config that does not include camera colorspaces and the less common displays and looks.

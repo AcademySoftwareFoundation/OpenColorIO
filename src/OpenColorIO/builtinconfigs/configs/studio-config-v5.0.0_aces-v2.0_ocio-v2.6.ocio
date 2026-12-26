@@ -5,9 +5,9 @@ environment:
 search_path: ""
 strictparsing: true
 luma: [0.2126, 0.7152, 0.0722]
-name: studio-config-v5.0.0_aces-v2.1_ocio-v2.6
+name: studio-config-v5.0.0_aces-v2.0_ocio-v2.6
 description: |
-  Academy Color Encoding System - Studio Config [COLORSPACES v5.0.0] [ACES v2.1] [OCIO v2.6]
+  Academy Color Encoding System - Studio Config [COLORSPACES v5.0.0] [ACES v2.0] [OCIO v2.6]
   ------------------------------------------------------------------------------------------
 
   This "OpenColorIO" config is geared toward studios requiring a config that includes a wide variety of camera colorspaces, displays and looks.
