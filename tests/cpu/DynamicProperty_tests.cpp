@@ -2,6 +2,8 @@
 // Copyright Contributors to the OpenColorIO Project.
 
 
+#include <cmath>
+#include <limits>
 #include <sstream>
 
 #include "DynamicProperty.cpp"
@@ -446,6 +448,63 @@ OCIO_ADD_TEST(DynamicPropertyImpl, grading_rgb_curve_knots_coefs)
     OCIO_CHECK_EQUAL(dp2->getNumKnots(), dp->getNumKnots());
     auto dpPointerAfterSet = dp.get();
     OCIO_CHECK_EQUAL(dpPointer, dpPointerAfterSet);
+}
+
+OCIO_ADD_TEST(DynamicPropertyImpl, grading_rgb_curve_collapsed_split)
+{
+    // Each secant is 1. The splits round alternately to the left and right
+    // control points, both at the ends of the curve and in the interior.
+    auto red = OCIO::GradingBSplineCurve::Create({ { 1.f, 0.f }, { 1.125f, 0.125f },
+                                                   { 1.25f, 0.25f }, { 1.375f, 0.375f },
+                                                   { 1.5f, 0.5f } });
+    const float nearOne = 1.f + std::numeric_limits<float>::epsilon();
+    for (size_t i = 0; i < red->getNumControlPoints(); ++i)
+    {
+        red->setSlope(i, i % 2 == 0 ? 0.25f : nearOne);
+    }
+
+    auto identity = OCIO::GradingBSplineCurve::Create({ { 0.f, 0.f }, { 1.f, 1.f } });
+    auto curves = OCIO::GradingRGBCurve::Create(red, identity, identity, identity);
+    auto dp = std::make_shared<OCIO::DynamicPropertyGradingRGBCurveImpl>(curves, false);
+
+    // Shaders need finite coefficients even for pieces skipped by the CPU.
+    const float * coefs = dp->getCoefsArray();
+    for (int i = 0; i < dp->getNumCoefs(); ++i)
+    {
+        OCIO_CHECK_ASSERT(std::isfinite(coefs[i]));
+    }
+
+    // Sample each interval and check extrapolation using both endpoint slopes.
+    const OCIO::GradingControlPoint samples[] =
+    {
+        { 0.875f, -0.03125f }, { 1.0625f, 0.0625f }, { 1.1875f, 0.1875f },
+        { 1.3125f, 0.3125f }, { 1.4375f, 0.4375f }, { 1.625f, 0.53125f }
+    };
+    const auto & data = dp->getKnotsCoefs();
+    static constexpr float error = 1e-6f;
+    for (const auto & p : samples)
+    {
+        OCIO_CHECK_CLOSE(p.m_y, data.evalCurve(OCIO::RGB_RED, p.m_x, p.m_x), error);
+        OCIO_CHECK_CLOSE(p.m_x, data.evalCurveRev(OCIO::RGB_RED, p.m_y), error);
+    }
+}
+
+OCIO_ADD_TEST(DynamicPropertyImpl, grading_rgb_curve_steep_tangent)
+{
+    // The split rounds to the right endpoint. The steep tangent must not
+    // affect the remaining quadratic, whose slopes are 0.25 and 1.75.
+    auto red = OCIO::GradingBSplineCurve::Create({ { 1.f, 0.f }, { 1.125f, 0.125f } });
+    red->setSlope(0, 0.25f);
+    red->setSlope(1, 1e7f);
+
+    auto identity = OCIO::GradingBSplineCurve::Create({ { 0.f, 0.f }, { 1.f, 1.f } });
+    auto curves = OCIO::GradingRGBCurve::Create(red, identity, identity, identity);
+    auto dp = std::make_shared<OCIO::DynamicPropertyGradingRGBCurveImpl>(curves, false);
+
+    const auto & data = dp->getKnotsCoefs();
+    static constexpr float error = 1e-6f;
+    OCIO_CHECK_CLOSE(0.0390625f, data.evalCurve(OCIO::RGB_RED, 1.0625f, 1.0625f), error);
+    OCIO_CHECK_CLOSE(1.0625f, data.evalCurveRev(OCIO::RGB_RED, 0.0390625f), error);
 }
 
 void checkKnotsAndCoefs(

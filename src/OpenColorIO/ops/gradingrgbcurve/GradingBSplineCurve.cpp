@@ -430,6 +430,41 @@ void FitRGBSpline(const std::vector<GradingControlPoint> & ctrlPnts,
                     ksi = xi + bb * del_x / (slopes[i + 1] - slopes[i]);
                 }
             }
+
+            // A split can round onto an endpoint. The two slopes of the remaining
+            // quadratic must average to the secant. Compute them directly to avoid
+            // cancellation when the discarded tangent is steep.
+            if (ksi <= xi || ksi >= xi_pl1)
+            {
+                const bool atStart = ksi <= xi;
+                const float startSlope = atStart ? 2.f * secantSlope - slopes[i + 1] : slopes[i];
+                const float endSlope = atStart ? slopes[i + 1] : 2.f * secantSlope - slopes[i];
+
+                // The first and last polynomials also define linear extrapolation.
+                // Retain the outer tangent even when its interval has zero width.
+                if (atStart && i == 0)
+                {
+                    coefsC.push_back(yi);
+                    coefsB.push_back(slopes[i]);
+                    coefsA.push_back(0.f);
+                    knots.push_back(xi);
+                }
+
+                coefsC.push_back(yi);
+                coefsB.push_back(startSlope);
+                coefsA.push_back(0.5f * (endSlope - startSlope) / del_x);
+                knots.push_back(xi_pl1);
+
+                if (!atStart && i + 2 == numCtrlPnts)
+                {
+                    coefsC.push_back(yi_pl1);
+                    coefsB.push_back(slopes[i + 1]);
+                    coefsA.push_back(0.f);
+                    knots.push_back(xi_pl1);
+                }
+                continue;
+            }
+
             const float s_bar = (2.f * secantSlope - slopes[i + 1]) +
                 (slopes[i + 1] - slopes[i]) * (ksi - xi) / del_x;
             const float eta = (s_bar - slopes[i]) / (ksi - xi);
