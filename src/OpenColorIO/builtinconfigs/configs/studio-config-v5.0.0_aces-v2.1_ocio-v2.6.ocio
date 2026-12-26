@@ -601,9 +601,7 @@ colorspaces:
     categories: [file-io]
     encoding: log
     interchange:
-      amf_transform_ids: |
-        urn:ampas:aces:transformId:v2.0:CSC.Arri.ACES_to_LogC3.a2.v1
-        urn:ampas:aces:transformId:v2.0:CSC.Arri.LogC3_to_ACES.a2.v1
+      amf_transform_ids: urn:ampas:aces:transformId:v2.0:CSC.Arri.LogC3_to_ACES.a2.v1
     allocation: uniform
     to_scene_reference: !<GroupTransform>
       name: ARRI LogC3 (EI800) to ACES2065-1
@@ -754,8 +752,8 @@ colorspaces:
     encoding: log
     interchange:
       amf_transform_ids: |
-        urn:ampas:aces:transformId:v2.0:CSC.Canon.ACES_to_CLog2_CGamut.a1.v1
-        urn:ampas:aces:transformId:v2.0:CSC.Canon.CLog2_CGamut_to_ACES.a1.v1
+        urn:ampas:aces:transformId:v2.0:CSC.Canon.ACES_to_CLog2_CGamut.a2.v1
+        urn:ampas:aces:transformId:v2.0:CSC.Canon.CLog2_CGamut_to_ACES.a2.v1
     allocation: uniform
     to_scene_reference: !<BuiltinTransform> {style: CANON_CLOG2-CGAMUT_to_ACES2065-1}
 
@@ -789,8 +787,8 @@ colorspaces:
     encoding: log
     interchange:
       amf_transform_ids: |
-        urn:ampas:aces:transformId:v2.0:CSC.Canon.ACES_to_CLog3_CGamut.a1.v1
-        urn:ampas:aces:transformId:v2.0:CSC.Canon.CLog3_CGamut_to_ACES.a1.v1
+        urn:ampas:aces:transformId:v2.0:CSC.Canon.ACES_to_CLog3_CGamut.a2.v1
+        urn:ampas:aces:transformId:v2.0:CSC.Canon.CLog3_CGamut_to_ACES.a2.v1
     allocation: uniform
     to_scene_reference: !<BuiltinTransform> {style: CANON_CLOG3-CGAMUT_to_ACES2065-1}
 
@@ -807,8 +805,8 @@ colorspaces:
     encoding: log
     interchange:
       amf_transform_ids: |
-        urn:ampas:aces:transformId:v2.0:CSC.DJI.ACES_to_DLog_DGamut.a1.v1
-        urn:ampas:aces:transformId:v2.0:CSC.DJI.DLog_DGamut_to_ACES.a1.v1
+        urn:ampas:aces:transformId:v2.0:CSC.DJI.ACES_to_DLog_DGamut.a2.v1
+        urn:ampas:aces:transformId:v2.0:CSC.DJI.DLog_DGamut_to_ACES.a2.v1
     allocation: uniform
     to_scene_reference: !<GroupTransform>
       name: DJI D-Log - D-Gamut to ACES2065-1
