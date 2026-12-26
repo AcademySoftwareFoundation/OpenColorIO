@@ -109,7 +109,7 @@ class BuiltinConfigRegistryTest(unittest.TestCase):
         # Test for the default built-in config.
         self.assertEqual(
             OCIO.ResolveConfigPath('ocio://default'),
-            "ocio://cg-config-v5.0.0_aces-v2.1_ocio-v2.6"
+            "ocio://cg-config-v5.0.0_aces-v2.0_ocio-v2.6"
         )
 
         # Test the CG configs.
@@ -164,10 +164,10 @@ class BuiltinConfigRegistryTest(unittest.TestCase):
 
         cfgidx += 1
         # Name
-        self.assertEqual(values[cfgidx][0], "cg-config-v5.0.0_aces-v2.1_ocio-v2.6")
+        self.assertEqual(values[cfgidx][0], "cg-config-v5.0.0_aces-v2.0_ocio-v2.6")
         # UI name
         self.assertEqual(values[cfgidx][1],
-            ("Academy Color Encoding System - CG Config [COLORSPACES v5.0.0] [ACES v2.1] "
+            ("Academy Color Encoding System - CG Config [COLORSPACES v5.0.0] [ACES v2.0] "
             "[OCIO v2.6]"))
         # isRecommended
         self.assertEqual(values[cfgidx][2], True)
@@ -227,10 +227,10 @@ class BuiltinConfigRegistryTest(unittest.TestCase):
 
         cfgidx += 1
         # Name
-        self.assertEqual(values[cfgidx][0], "studio-config-v5.0.0_aces-v2.1_ocio-v2.6")
+        self.assertEqual(values[cfgidx][0], "studio-config-v5.0.0_aces-v2.0_ocio-v2.6")
         # UI name
         self.assertEqual(values[cfgidx][1],
-            ("Academy Color Encoding System - Studio Config [COLORSPACES v5.0.0] [ACES v2.1] "
+            ("Academy Color Encoding System - Studio Config [COLORSPACES v5.0.0] [ACES v2.0] "
             "[OCIO v2.6]"))
         # isRecommended
         self.assertEqual(values[cfgidx][2], True)

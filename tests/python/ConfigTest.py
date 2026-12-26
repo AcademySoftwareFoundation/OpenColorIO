@@ -1288,8 +1288,8 @@ colorspaces:
             self.assertEqual(len(builtinCfgC.getColorSpaceNames()), numberOfExpectedColorspaces)
 
         uriPrefix = OCIO.OCIO_BUILTIN_URI_PREFIX;
-        cgConfigName = "cg-config-v5.0.0_aces-v2.1_ocio-v2.6"
-        studioConfigName = "studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
+        cgConfigName = "cg-config-v5.0.0_aces-v2.0_ocio-v2.6"
+        studioConfigName = "studio-config-v5.0.0_aces-v2.0_ocio-v2.6"
         defaultName = "default"
         latestCGName = "cg-config-latest"
         latestStudioName = "studio-config-latest"
@@ -1563,9 +1563,9 @@ colorspaces:
         OCIO.ClearAllCaches()
 
     def test_resolve_config(self):
-        defaultBuiltinConfig = "ocio://cg-config-v5.0.0_aces-v2.1_ocio-v2.6"
-        cgLatestBuiltinConfig = "ocio://cg-config-v5.0.0_aces-v2.1_ocio-v2.6"
-        studioLatestBuiltinConfig = "ocio://studio-config-v5.0.0_aces-v2.1_ocio-v2.6"
+        defaultBuiltinConfig = "ocio://cg-config-v5.0.0_aces-v2.0_ocio-v2.6"
+        cgLatestBuiltinConfig = "ocio://cg-config-v5.0.0_aces-v2.0_ocio-v2.6"
+        studioLatestBuiltinConfig = "ocio://studio-config-v5.0.0_aces-v2.0_ocio-v2.6"
 
         # Testing just a few built-in config path.
         self.assertEqual(

@@ -135,10 +135,10 @@ OCIO_ADD_TEST(BuiltinConfigs, basic)
         OCIO_CHECK_EQUAL(registry.isBuiltinConfigRecommended(cfgidx), false);
     }
 
-    // Test builtin config cg-config-v5.0.0_aces-v2.1_ocio-v2.6.
+    // Test builtin config cg-config-v5.0.0_aces-v2.0_ocio-v2.6.
     {
         constexpr size_t cfgidx = 4;
-        const std::string cgConfigName = "cg-config-v5.0.0_aces-v2.1_ocio-v2.6";
+        const std::string cgConfigName = "cg-config-v5.0.0_aces-v2.0_ocio-v2.6";
 
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigName(cfgidx)),
@@ -148,17 +148,17 @@ OCIO_ADD_TEST(BuiltinConfigs, basic)
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigUIName(cfgidx)),
             std::string("Academy Color Encoding System - CG Config [COLORSPACES v5.0.0] "\
-                "[ACES v2.1] [OCIO v2.6]")
+                "[ACES v2.0] [OCIO v2.6]")
         );
 
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfig(cfgidx)),
-            std::string(CG_CONFIG_V500_ACES_V21_OCIO_V26)
+            std::string(CG_CONFIG_V500_ACES_V20_OCIO_V26)
         );
 
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigByName(cgConfigName.c_str())),
-            std::string(CG_CONFIG_V500_ACES_V21_OCIO_V26)
+            std::string(CG_CONFIG_V500_ACES_V20_OCIO_V26)
         );
 
         OCIO_CHECK_EQUAL(registry.isBuiltinConfigRecommended(cfgidx), true);
@@ -280,10 +280,10 @@ OCIO_ADD_TEST(BuiltinConfigs, basic)
         OCIO_CHECK_EQUAL(registry.isBuiltinConfigRecommended(cfgidx), false);
     }
 
-    // Test builtin config studio-config-v5.0.0_aces-v2.1_ocio-v2.6.
+    // Test builtin config studio-config-v5.0.0_aces-v2.0_ocio-v2.6.
     {
         constexpr size_t cfgidx = 9;
-        const std::string studioConfigName = "studio-config-v5.0.0_aces-v2.1_ocio-v2.6";
+        const std::string studioConfigName = "studio-config-v5.0.0_aces-v2.0_ocio-v2.6";
         
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigName(cfgidx)), 
@@ -293,17 +293,17 @@ OCIO_ADD_TEST(BuiltinConfigs, basic)
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigUIName(cfgidx)), 
             std::string("Academy Color Encoding System - Studio Config [COLORSPACES v5.0.0] "\
-            "[ACES v2.1] [OCIO v2.6]")
+            "[ACES v2.0] [OCIO v2.6]")
         );
 
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfig(cfgidx)), 
-            std::string(STUDIO_CONFIG_V500_ACES_V21_OCIO_V26)
+            std::string(STUDIO_CONFIG_V500_ACES_V20_OCIO_V26)
         );
 
         OCIO_CHECK_EQUAL(
             std::string(registry.getBuiltinConfigByName(studioConfigName.c_str())), 
-            std::string(STUDIO_CONFIG_V500_ACES_V21_OCIO_V26)
+            std::string(STUDIO_CONFIG_V500_ACES_V20_OCIO_V26)
         );
 
         OCIO_CHECK_EQUAL(registry.isBuiltinConfigRecommended(cfgidx), true);
@@ -566,8 +566,8 @@ OCIO_ADD_TEST(BuiltinConfigs, create_builtin_config)
     }
 
     {
-        const std::string cgConfigName = "cg-config-v5.0.0_aces-v2.1_ocio-v2.6";
-        const std::string studioConfigName = "studio-config-v5.0.0_aces-v2.1_ocio-v2.6";
+        const std::string cgConfigName = "cg-config-v5.0.0_aces-v2.0_ocio-v2.6";
+        const std::string studioConfigName = "studio-config-v5.0.0_aces-v2.0_ocio-v2.6";
         // Test CG builtin config #5
         int nbOfColorspacesForCGConfig1 = 25;
         testFromBuiltinConfig(cgConfigName, nbOfColorspacesForCGConfig1, "", __LINE__);
@@ -599,8 +599,8 @@ OCIO_ADD_TEST(BuiltinConfigs, create_builtin_config)
         // Test default config.
         int nbOfColorspacesForDefaultCGConfig = 25;
         int nbOfColorspacesForDefaultStudioConfig = 57;
-        std::string expectedCGName = "cg-config-v5.0.0_aces-v2.1_ocio-v2.6";
-        std::string expectedStudioName = "studio-config-v5.0.0_aces-v2.1_ocio-v2.6";
+        std::string expectedCGName = "cg-config-v5.0.0_aces-v2.0_ocio-v2.6";
+        std::string expectedStudioName = "studio-config-v5.0.0_aces-v2.0_ocio-v2.6";
 
         testFromBuiltinConfig(defaultName, nbOfColorspacesForDefaultCGConfig, expectedCGName, __LINE__);
         testFromBuiltinConfig(uriPrefix + defaultName, nbOfColorspacesForDefaultCGConfig, expectedCGName, __LINE__);
