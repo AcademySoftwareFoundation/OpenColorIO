@@ -11,6 +11,7 @@
 #include "PathUtils.h"
 #include "Platform.h"
 #include "testutils/UnitTest.h"
+#include "UnitTestUtils.h"
 
 namespace OCIO = OCIO_NAMESPACE;
 
@@ -171,4 +172,34 @@ OCIO_ADD_TEST(Context, string_vars)
 
     OCIO_CHECK_EQUAL(std::string("var3"), ctx1->getStringVarNameByIndex(2));
     OCIO_CHECK_EQUAL(std::string("val3"), ctx1->getStringVarByIndex(2));
+}
+
+OCIO_ADD_TEST(Context, copy_environment_mode)
+{
+    const char * variable = "OCIO_TEST_CONTEXT_COPY_ENVIRONMENT";
+    OCIO::EnvironmentVariableGuard guard(variable, "loaded");
+
+    for (auto mode : { OCIO::ENV_ENVIRONMENT_LOAD_PREDEFINED, OCIO::ENV_ENVIRONMENT_LOAD_ALL })
+    {
+        auto source = OCIO::Context::Create();
+        OCIO_CHECK_EQUAL(source->getEnvironmentMode(), OCIO::ENV_ENVIRONMENT_LOAD_PREDEFINED);
+        source->setEnvironmentMode(mode);
+        source->setStringVar("stored", "original");
+        const std::string sourceID = source->getCacheID();
+
+        auto copy = source->createEditableCopy();
+        OCIO_CHECK_EQUAL(copy->getEnvironmentMode(), mode);
+        OCIO_CHECK_EQUAL(std::string(copy->getCacheID()), sourceID);
+        OCIO_CHECK_EQUAL(std::string(copy->getStringVar("stored")), "original");
+
+        copy->loadEnvironment();
+        OCIO_CHECK_EQUAL(std::string(copy->getStringVar(variable)),
+                         mode == OCIO::ENV_ENVIRONMENT_LOAD_ALL ? "loaded" : "");
+        OCIO_CHECK_EQUAL(std::string(source->getStringVar(variable)), "");
+        copy->setStringVar("stored", "changed");
+        OCIO_CHECK_EQUAL(std::string(copy->getStringVar("stored")), "changed");
+        OCIO_CHECK_EQUAL(std::string(source->getStringVar("stored")), "original");
+        OCIO_CHECK_EQUAL(std::string(source->getCacheID()), sourceID);
+        OCIO_CHECK_ASSERT(std::string(copy->getCacheID()) != sourceID);
+    }
 }

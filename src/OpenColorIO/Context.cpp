@@ -67,6 +67,7 @@ public:
             m_searchPaths = rhs.m_searchPaths;
             m_searchPath = rhs.m_searchPath;
             m_workingDir = rhs.m_workingDir;
+            m_envmode = rhs.m_envmode;
             m_envMap = rhs.m_envMap;
 
             m_resultsStringCache   = rhs.m_resultsStringCache;
